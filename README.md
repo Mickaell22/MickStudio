@@ -11,20 +11,19 @@ varios destinos. Faltan el control flotante, el mezclador y los perfiles de cali
 
 ## El problema
 
-La app la pidio otra persona: quiere usar en el movil lo que hace OBS en escritorio.
 Ya existen apps para transmitir desde el telefono (Streamlabs, PRISM Live Studio,
-Larix Broadcaster), pero no le resultan tan buenas como OBS.
+Larix Broadcaster), pero dan menos control que OBS en escritorio.
 
 **Pendiente:** anotar que le falta exactamente a cada una. Esa lista define el
-producto; sin ella se terminaria haciendo una alternativa mas. Usaba **PRISM Live**.
+producto; sin ella se terminaria haciendo una alternativa mas.
 
-Lo que ya se sabe (2026-12-28):
+Lo que tiene que cumplir:
 
 - Es para **transmitir juegos del telefono**: lo principal es la pantalla con el audio del
   juego y el microfono. La camara es secundaria.
 - Tiene que salir a **varios destinos a la vez** (Twitch, Kick).
 - Tiene que ser mas elaborado que compartir pantalla: capas, escenas y control como en OBS.
-- Le gustaria una **camara virtual** que Discord detecte (ver "Discord y camara virtual").
+- Seria util una **camara virtual** que Discord detecte (ver "Discord y camara virtual").
 
 ## Que es y que no es
 
@@ -152,13 +151,6 @@ fijan con los resultados de la prueba minima.
   tiene que ser GPL. Inspirarse en como funciona no obliga a nada, pero no usar su
   nombre ni su logo.
 
-## Preguntas para quien la pidio
-
-- Que le falto en PRISM Live.
-- En que modelo de telefono, con que version de Android y que juegos.
-- Cuanta subida de internet tiene: a 6 Mbps por destino, dos destinos piden mas de 12.
-- Si es un encargo pagado, para cuando, y si quiere publicarla en Play Store.
-
 ## Compilar y probar
 
 Sale a 1080p, 30 fps y hasta 6 Mbps. Corre como servicio, asi que sigue mientras se juega.
@@ -213,5 +205,4 @@ Pruebas de 3 minutos, enchufado, a dos destinos locales por cable USB:
 
 ## Para el chat que siga
 
-Seguir con "Primera version" por el control flotante, y terminar las mediciones. Falta saber que extrana de OBS que
-PRISM no le daba, y en que telefono lo va a usar.
+Seguir con "Primera version" por el control flotante, y terminar las mediciones.
