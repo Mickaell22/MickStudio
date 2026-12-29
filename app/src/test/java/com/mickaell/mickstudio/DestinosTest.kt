@@ -10,6 +10,12 @@ class DestinosTest {
         assertEquals("rtmps://a.b/app/k1", destino("rtmps://a.b", "k1"))
     }
 
+    @Test fun lasCuentasVuelvenIguales() {
+        val c = cuentasDeJson(cuentasAJson(mapOf("kick" to Cuenta("rtmps://a.b", "sk_\"ñ", "Mick"))))["kick"]!!
+        assertEquals(listOf("rtmps://a.b", "sk_\"ñ", "Mick"), listOf(c.servidor, c.clave, c.nombre))
+        assertEquals("Cuenta(Mick)", "$c")
+    }
+
     @Test fun rechazaBasura() {
         assertNull(destino("https://kick.com", "k"))
         assertNull(destino("rtmps://", "k"))

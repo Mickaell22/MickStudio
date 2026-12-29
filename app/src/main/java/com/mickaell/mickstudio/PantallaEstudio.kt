@@ -35,6 +35,7 @@ import kotlin.math.roundToInt
 /** Lo que necesita a Android de por medio y resuelve la actividad. */
 class Acciones(
     val elegirImagen: () -> Unit,
+    val abrirNavegador: (String) -> Unit,
     val grabar: () -> Unit,
     val transmitir: (destinos: List<String>, grabar: Boolean) -> Unit,
     val detener: () -> Unit,
@@ -56,7 +57,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
     LaunchedEffect(Taller.mensaje) {
         Taller.mensaje?.let { avisos.showSnackbar(it, duration = SnackbarDuration.Long); Taller.mensaje = null }
     }
-    Scaffold(snackbarHost = { SnackbarHost(avisos) }, contentWindowInsets = WindowInsets.safeDrawing) { margen ->
+    Scaffold(snackbarHost = { SnackbarHost(avisos, Modifier.padding(bottom = 72.dp)) }, contentWindowInsets = WindowInsets.safeDrawing) { margen ->
         BoxWithConstraints(Modifier.padding(margen).fillMaxSize()) {
             val altura = maxHeight
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
@@ -82,7 +83,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             }
         }
     }
-    val cerrar = { abierto = null }
+    val cerrar = { abierto = null; SesionTwitch.cancelar() }
     when (val a = abierto) {
         null -> {}
         is Abierto.Texto -> DialogoTexto(a.capa, cerrar)
@@ -96,7 +97,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             Taller.cambiar { it.copy(escenas = it.escenas + nueva) }
             if (VivoServicio.vivo == null) Taller.activar(nueva.id)
         }
-        Abierto.Destinos -> DialogoDestinos(cerrar, acciones.transmitir)
+        Abierto.Destinos -> DialogoDestinos(cerrar, acciones.abrirNavegador, acciones.transmitir)
         Abierto.Detener -> DialogoDetener(cerrar, acciones.detener)
     }
 }

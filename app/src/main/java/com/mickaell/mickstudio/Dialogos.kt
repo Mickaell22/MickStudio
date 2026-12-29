@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -41,8 +42,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-
-private const val TWITCH = "rtmps://ingest.global-contribute.live-video.net/app"
 
 private val PALETA = listOf(
     "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF000000, "Rojo" to 0xFFE53935, "Naranja" to 0xFFFB8C00, "Amarillo" to 0xFFFFD600,
@@ -129,38 +128,84 @@ fun DialogoDetener(alCerrar: () -> Unit, alDetener: () -> Unit) =
         Text("Se corta en todos los destinos.")
     }
 
-/**
- * Las claves no se guardan ni se escriben en ningun lado: se piden cada vez.
- * ponytail: guardarlas cifradas con Keystore llega con los perfiles.
- */
+/** Las cuentas quedan guardadas (ver [Cuentas]); aca se elige a cuales transmitir esta vez. */
 @Composable
-fun DialogoDestinos(alCerrar: () -> Unit, alEmpezar: (destinos: List<String>, grabar: Boolean) -> Unit) {
+fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alEmpezar: (destinos: List<String>, grabar: Boolean) -> Unit) {
+    val cuentaTwitch = Cuentas.todas[Cuentas.TWITCH]
+    val cuentaKick = Cuentas.todas[Cuentas.KICK]
+    var usarTwitch by remember { mutableStateOf(true) }
+    var usarKick by remember { mutableStateOf(true) }
     var twitch by remember { mutableStateOf("") }
     var soloProbar by remember { mutableStateOf(true) }
     var servidorKick by remember { mutableStateOf("") }
     var kick by remember { mutableStateOf("") }
     var grabar by remember { mutableStateOf(false) }
-    val urlKick = destino(servidorKick, kick)
-    val faltaKick = kick.isNotBlank() && urlKick == null
-    Dialogo("Transmitir", if (twitch.isNotBlank() && soloProbar && kick.isBlank()) "Probar" else "Salir en vivo",
-        (twitch.isNotBlank() || kick.isNotBlank()) && !faltaKick, alCerrar, {
-            val lista = listOfNotNull(
-                destino(TWITCH, twitch)?.plus(if (soloProbar) "?bandwidthtest=true" else ""), urlKick
-            )
+
+    val faltaKick = cuentaKick == null && kick.isNotBlank() && destino(servidorKick, kick) == null
+    val aTwitch = (cuentaTwitch ?: Cuenta(SERVIDOR_TWITCH, twitch).takeIf { twitch.isNotBlank() })?.takeIf { usarTwitch }
+    val aKick = (cuentaKick ?: Cuenta(servidorKick, kick).takeIf { kick.isNotBlank() })?.takeIf { usarKick }
+    Dialogo("Transmitir", if (aTwitch != null && soloProbar && aKick == null) "Probar" else "Salir en vivo",
+        (aTwitch != null || aKick != null) && !faltaKick, alCerrar, {
+            if (aTwitch != null && cuentaTwitch == null) Cuentas.poner(Cuentas.TWITCH, aTwitch)
+            if (aKick != null && cuentaKick == null) Cuentas.poner(Cuentas.KICK, aKick)
             alCerrar()
-            alEmpezar(lista, grabar)
+            alEmpezar(
+                listOfNotNull(
+                    aTwitch?.let { destino(it.servidor, it.clave) }?.plus(if (soloProbar) "?bandwidthtest=true" else ""),
+                    aKick?.let { destino(it.servidor, it.clave) }
+                ), grabar
+            )
         }) {
-        Text("Completa uno o los dos. Todo lo que aparezca en tu pantalla se transmite, también las notificaciones.")
-        Clave("Clave de Twitch", twitch) { twitch = it }
-        Interruptor("Probar Twitch sin salir en vivo", soloProbar) { soloProbar = it }
-        OutlinedTextField(
-            servidorKick, { servidorKick = it }, Modifier.fillMaxWidth(), label = { Text("Servidor de Kick") },
-            placeholder = { Text("rtmps://…") }, singleLine = true, isError = faltaKick,
-            supportingText = if (faltaKick) ({ Text("Cópialo entero desde tu panel de Kick. Empieza con rtmps://") }) else null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
-        )
-        Clave("Clave de Kick", kick) { kick = it }
+        Text("Todo lo que aparezca en tu pantalla se transmite, también las notificaciones. Las claves se guardan cifradas en este teléfono.")
+
+        Plataforma("Twitch", cuentaTwitch, usarTwitch, { usarTwitch = it }, { Cuentas.quitar(Cuentas.TWITCH) }) {
+            if (SesionTwitch.disponible) {
+                Button({ SesionTwitch.empezar(abrirNavegador) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Iniciar sesión en Twitch") }
+                SesionTwitch.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("O pega tu clave:")
+            }
+            Clave("Clave de Twitch", twitch) { twitch = it }
+        }
+        if (aTwitch != null) Interruptor("Probar Twitch sin salir en vivo", soloProbar) { soloProbar = it }
+
+        Plataforma("Kick", cuentaKick, usarKick, { usarKick = it }, { Cuentas.quitar(Cuentas.KICK) }) {
+            OutlinedTextField(
+                servidorKick, { servidorKick = it }, Modifier.fillMaxWidth(), label = { Text("Servidor de Kick") },
+                placeholder = { Text("rtmps://…") }, singleLine = true, isError = faltaKick,
+                supportingText = if (faltaKick) ({ Text("Cópialo entero desde tu panel de Kick. Empieza con rtmps://") }) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            )
+            Clave("Clave de Kick", kick) { kick = it }
+        }
         Interruptor("Grabar también en el teléfono", grabar) { grabar = it }
+    }
+    SesionTwitch.codigo?.let { codigo ->
+        AlertDialog(
+            onDismissRequest = {}, title = { Text("Conectar Twitch") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                    if (codigo.isEmpty()) Text("Pidiendo el código…") else {
+                        Text("Aprueba la conexión en la página de Twitch y vuelve aquí. Comprueba que el código sea este:")
+                        Text(codigo, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            },
+            confirmButton = { TextButton(SesionTwitch::cancelar) { Text("Cancelar") } },
+        )
+    }
+}
+
+/** Una plataforma: conectada (usarla o no, y quitarla) o con lo necesario para conectarla. */
+@Composable
+private fun Plataforma(
+    nombre: String, cuenta: Cuenta?, usar: Boolean, alUsar: (Boolean) -> Unit, alQuitar: () -> Unit, conectar: @Composable () -> Unit,
+) {
+    if (cuenta == null) {
+        Text(nombre, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        conectar()
+    } else Column {
+        Interruptor(if (cuenta.nombre.isEmpty()) nombre else "$nombre: ${cuenta.nombre}", usar, alUsar)
+        TextButton(alQuitar, Modifier.heightIn(min = 48.dp)) { Text("Quitar cuenta de $nombre") }
     }
 }
 

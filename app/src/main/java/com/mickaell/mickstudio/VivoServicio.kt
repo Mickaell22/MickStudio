@@ -47,6 +47,7 @@ private const val BITRATE_MINIMO = 1_000_000
 private const val AUDIO_BITRATE = 128_000
 private const val REINTENTOS = 20
 private const val ESPERA_REINTENTO_MS = 3_000L
+private const val CONEXION_ESTABLE_MS = 10_000L
 private const val CADA_MS = 10_000L
 private const val ESPACIO_MINIMO = 500_000_000L
 
@@ -211,6 +212,7 @@ class VivoServicio : Service() {
         @Volatile var descartados = 0L
         @Volatile var conexiones = 0
         @Volatile var abandonado = false
+        @Volatile var fallo = false
         val nombre = when {
             "bandwidthtest" in url -> "Twitch (prueba)"
             url.startsWith("rtmps://ingest.global-contribute") -> "Twitch"
@@ -232,8 +234,10 @@ class VivoServicio : Service() {
         }
 
         fun linea() = "$nombre: " + when {
-            abandonado -> "sin conexión, no se pudo reconectar"
+            abandonado -> "sin conexión, revisa la clave o la red"
             conectado -> "%.1f Mbps".format(subidaBps / 1e6) + if (descartados > 0) ", $descartados cuadros perdidos" else ""
+            // Una clave mala se ve igual que un corte: la plataforma cuelga sin decir por que.
+            fallo -> if (conexiones == 0) "no conecta, revisa la clave o la red" else "reconectando"
             else -> "conectando"
         }
 
@@ -244,7 +248,9 @@ class VivoServicio : Service() {
                 conectado = true
                 conexiones++
                 // RootEncoder no repone los reintentos al reconectar: se agotarian en un vivo largo.
-                if (sesion != null) red.setReTries(REINTENTOS)
+                // Se espera a que dure: con una clave mala el servidor acepta y corta, y seria eterno.
+                val esta = conexiones
+                principal.postDelayed({ if (sesion != null && conectado && conexiones == esta) red.setReTries(REINTENTOS) }, CONEXION_ESTABLE_MS)
                 Log.i(TAG, "$nombre conectado, vez $conexiones")
             }
         }
@@ -253,6 +259,7 @@ class VivoServicio : Service() {
             principal.post {
                 if (sesion == null) return@post
                 conectado = false
+                fallo = true
                 subidaBps = 0
                 // La URL lleva la clave: nunca va a pantalla ni a logs.
                 Log.w(TAG, "$nombre sin conexion: ${ocultarClave(reason, url)}")

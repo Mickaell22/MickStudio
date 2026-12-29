@@ -1,5 +1,7 @@
 package com.mickaell.mickstudio
 
+const val SERVIDOR_TWITCH = "rtmps://ingest.global-contribute.live-video.net/app"
+
 /** Une servidor y clave. Kick muestra el servidor sin `/app`; si falta, se agrega. Null si no sirve. */
 fun destino(servidor: String, clave: String): String? {
     val s = servidor.trim().trimEnd('/')

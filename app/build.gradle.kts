@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+/** Ajustes de este equipo: local.properties (no va a Git) o variable de entorno. */
+val twitchClientId: String = Properties().run {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    getProperty("twitch.clientId") ?: System.getenv("TWITCH_CLIENT_ID") ?: ""
+}.trim()
+require(twitchClientId.all { it.isLetterOrDigit() }) { "twitch.clientId tiene caracteres inválidos" }
 
 android {
     namespace = "com.mickaell.mickstudio"
@@ -15,6 +24,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.0.1"
+        buildConfigField("String", "TWITCH_CLIENT_ID", "\"$twitchClientId\"")
     }
 
     compileOptions {
@@ -23,6 +33,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     kotlinOptions {
         jvmTarget = "17"

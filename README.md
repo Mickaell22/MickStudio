@@ -5,7 +5,7 @@ movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritor
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
 Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
-varios destinos. Faltan el control flotante, el mezclador y los perfiles. Nombre provisional.
+varios destinos. Faltan el control flotante, el mezclador y los perfiles de calidad. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -52,7 +52,7 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app o la notificacion. Falta
    el control flotante sobre el juego.
 4. Mezclador: volumen y silencio de juego y microfono por separado.
-5. Perfiles con las claves guardadas cifradas.
+5. Hecho: cuentas de Twitch y Kick guardadas cifradas. Faltan los perfiles de calidad.
 6. Despues: camara en un recuadro, alertas y chat (fuente web).
 
 Cada paso se prueba en un telefono real antes de seguir con el proximo.
@@ -86,6 +86,24 @@ Por que esta hecho asi:
 - **`EscenaRender` compone todo en una pasada**. Los filtros de RootEncoder hacen una pasada de
   pantalla completa por capa y no dejan poner nada debajo de la captura.
 - Textos e imagenes son mapas de bits que comparten el editor y la salida, asi se ven igual.
+
+## Conectar Twitch y Kick
+
+- **Pegar la clave** funciona en las dos, sin configurar nada. Se pega una vez: queda cifrada en
+  el telefono y despues solo se elige a cuales transmitir. La de Twitch sale de Creator Dashboard >
+  Settings > Stream; la de Kick, del panel de creador, junto con la direccion del servidor.
+- **Iniciar sesion en Twitch** trae la clave sola. El boton aparece si la app se compilo con un
+  client ID propio: registrar una app en `https://dev.twitch.tv/console/apps` con tipo de cliente
+  **Public** y ponerlo en `local.properties` (no va a Git) o en la variable `TWITCH_CLIENT_ID`:
+
+  ```properties
+  twitch.clientId=tu_client_id
+  ```
+
+  El permiso se usa para leer la clave y se devuelve al momento, asi no se guardan tokens. Si se
+  restablece la clave en Twitch, hay que quitar la cuenta y conectarla de nuevo.
+- **Iniciar sesion en Kick no**: su documentacion exige un `client_secret` para canjear el permiso, y dentro
+  de un APK cualquiera puede sacarlo. Haria falta un servidor propio que lo guarde.
 
 ## Tecnica propuesta
 
@@ -153,8 +171,7 @@ adb push app/build/outputs/apk/debug/app-debug.apk /data/local/tmp/ms.apk
 adb shell pm install -r /data/local/tmp/ms.apk
 ```
 
-Tocar "Transmitir", pegar las claves y aceptar la captura de **toda la pantalla**. Las claves
-no se guardan. Con "Probar Twitch sin salir en vivo", Twitch recibe el video sin salir en vivo; Kick no tiene ese
+Tocar "Transmitir", conectar las cuentas y aceptar la captura de **toda la pantalla**. Con "Probar Twitch sin salir en vivo", Twitch recibe el video sin salir en vivo; Kick no tiene ese
 modo. **Todo lo que aparece en pantalla sale en el vivo, notificaciones incluidas**: activar
 "No molestar". Para medir temperatura, desenchufar el telefono.
 

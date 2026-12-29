@@ -1,12 +1,14 @@
 package com.mickaell.mickstudio
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
@@ -59,12 +61,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         Taller.abrir(applicationContext)
+        Cuentas.abrir(applicationContext)
         val lado = Point().also {
             @Suppress("DEPRECATION")
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(it)
         }
         val acciones = Acciones(
             elegirImagen = { pedirImagen.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+            abrirNavegador = { url ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: ActivityNotFoundException) {
+                    SesionTwitch.fallar("No hay un navegador para abrir Twitch. Pega tu clave a mano.")
+                }
+            },
             grabar = { empezar(emptyList(), true) },
             transmitir = ::empezar,
             detener = { startService(Intent(this, VivoServicio::class.java).setAction(VivoServicio.DETENER)) },
