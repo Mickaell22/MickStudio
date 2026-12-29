@@ -4,8 +4,8 @@ Un estudio tipo OBS dentro del telefono, **solo para Android**, para transmitir 
 movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritorio:
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
-Estado: **prueba minima** (2026-12-28). Hay una app que mide si la base aguanta; todavia
-no es el estudio. Nombre provisional.
+Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
+varios destinos. Faltan el control flotante, el mezclador y los perfiles. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -46,10 +46,11 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 
 ## Primera version
 
-1. Capturar pantalla, audio del juego y microfono; grabar y transmitir a varios destinos
-   RTMPS con reconexion. Es lo que mide la prueba minima.
-2. Capas de imagen y texto sobre el juego, editables en el lienzo.
-3. Varias escenas y cambio en vivo, tambien con un control flotante sobre el juego.
+1. Hecho: capturar pantalla, audio del juego y microfono; grabar y transmitir a varios destinos
+   RTMPS con reconexion.
+2. Hecho: capas de pantalla, imagen, texto y color, editables en el lienzo. Falta recortar.
+3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app o la notificacion. Falta
+   el control flotante sobre el juego.
 4. Mezclador: volumen y silencio de juego y microfono por separado.
 5. Perfiles con las claves guardadas cifradas.
 6. Despues: camara en un recuadro, alertas y chat (fuente web).
@@ -66,6 +67,25 @@ Cada paso se prueba en un telefono real antes de seguir con el proximo.
   Discord comparte la pantalla completa, con las capas incluidas. Sin transmitir a Twitch o
   Kick en ese momento. Falta probarlo.
 - Con una PC a mano: enviar el vivo a OBS y usar ahi su camara virtual.
+
+## Editor
+
+- **Lienzo**: tocar elige una capa; arrastrar la mueve, con guias al centro y a los bordes; las
+  esquinas la agrandan y dos dedos la agrandan o giran. Una capa bloqueada no se toca desde ahi.
+- **Lista de capas**: la de arriba tapa a las demas. Ahi se ocultan, bloquean, ordenan, duplican
+  y borran, y se ajustan tamaño, opacidad y giro con numeros.
+- **Los cambios salen al aire al momento**, como en OBS sin modo estudio. Deshacer nunca cambia
+  la escena que esta en vivo, salvo que haya dejado de existir.
+- **La pantalla del juego aparece como un recuadro de muestra**: la vista previa no la captura.
+- Todo se guarda solo en el telefono. Las grabaciones quedan en `Movies/MickStudio`.
+
+Por que esta hecho asi:
+
+- Las medidas van en un **lienzo virtual de 1920x1080**, con `x`, `y` en el centro de la capa: el
+  editor y la salida usan los mismos numeros con cualquier resolucion.
+- **`EscenaRender` compone todo en una pasada**. Los filtros de RootEncoder hacen una pasada de
+  pantalla completa por capa y no dejan poner nada debajo de la captura.
+- Textos e imagenes son mapas de bits que comparten el editor y la salida, asi se ven igual.
 
 ## Tecnica propuesta
 
@@ -121,11 +141,9 @@ fijan con los resultados de la prueba minima.
 - Cuanta subida de internet tiene: a 6 Mbps por destino, dos destinos piden mas de 12.
 - Si es un encargo pagado, para cuando, y si quiere publicarla en Play Store.
 
-## Prueba minima
+## Compilar y probar
 
-Pantalla, audio del juego y microfono, con una imagen encima: se graba y se transmite a
-1080p, 30 fps y 6 Mbps, midiendo cuadros perdidos, red y temperatura. Corre como servicio,
-asi que sigue mientras se juega.
+Sale a 1080p, 30 fps y hasta 6 Mbps. Corre como servicio, asi que sigue mientras se juega.
 
 Compilar e instalar (en NixOS; en otro sistema, JDK 17, Gradle 8.14 y el SDK 35):
 
@@ -136,7 +154,7 @@ adb shell pm install -r /data/local/tmp/ms.apk
 ```
 
 Tocar "Transmitir", pegar las claves y aceptar la captura de **toda la pantalla**. Las claves
-no se guardan. Con "solo probar" Twitch recibe el video sin salir en vivo; Kick no tiene ese
+no se guardan. Con "Probar Twitch sin salir en vivo", Twitch recibe el video sin salir en vivo; Kick no tiene ese
 modo. **Todo lo que aparece en pantalla sale en el vivo, notificaciones incluidas**: activar
 "No molestar". Para medir temperatura, desenchufar el telefono.
 
@@ -144,11 +162,12 @@ Contra un servidor RTMP propio, sin cuentas (solo en builds de depuracion):
 
 ```sh
 adb reverse tcp:1935 tcp:1935
-adb shell am start -n com.mickaell.mickstudio/.MainActivity --ei minutos 3 \
+adb shell am start -n com.mickaell.mickstudio/.MainActivity --es minutos 3 \
   --es destinos rtmp://127.0.0.1:1935/app/a,rtmp://127.0.0.1:1935/app/b
 ```
 
-Cada prueba deja el MP4, un CSV con una lectura cada 10 segundos y un TXT con el resumen:
+Con `minutos`, la prueba termina sola y deja un CSV con una lectura cada 10 segundos y un TXT
+con el resumen:
 
 ```sh
 adb pull /sdcard/Android/data/com.mickaell.mickstudio/files mediciones
@@ -172,5 +191,5 @@ Pruebas de 3 minutos, enchufado, a dos destinos locales por cable USB:
 
 ## Para el chat que siga
 
-Terminar las mediciones y seguir con "Primera version". Falta saber que extrana de OBS que
+Seguir con "Primera version" por el control flotante, y terminar las mediciones. Falta saber que extrana de OBS que
 PRISM no le daba, y en que telefono lo va a usar.

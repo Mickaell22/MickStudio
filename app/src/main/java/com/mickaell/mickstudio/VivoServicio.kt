@@ -8,25 +8,25 @@ import android.app.Service
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaScannerConnection
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Debug
+import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.pedro.common.ConnectChecker
-import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
 import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.utils.CodecUtil
@@ -48,27 +48,31 @@ private const val AUDIO_BITRATE = 128_000
 private const val REINTENTOS = 20
 private const val ESPERA_REINTENTO_MS = 3_000L
 private const val CADA_MS = 10_000L
+private const val ESPACIO_MINIMO = 500_000_000L
 
 /**
- * Captura la pantalla con el audio del juego y el microfono, pone una imagen encima, graba
- * y transmite a varios destinos. Se codifica una sola vez para todo.
+ * Captura la pantalla con el audio del juego y el microfono, compone la escena activa de
+ * [Taller], y graba y transmite a varios destinos. Se codifica una sola vez para todo.
  */
 class VivoServicio : Service() {
 
     companion object {
         const val DETENER = "detener"
-        @Volatile var estado = "Listo. Para medir temperatura, desenchufa el telefono: cargar tambien calienta."
-        @Volatile var activo = false
+        const val SIGUIENTE = "siguiente"
+
+        /** Null cuando no se graba ni se transmite. */
+        var vivo by mutableStateOf<Vivo?>(null)
             private set
     }
+
+    class Vivo(val empezo: Long, val transmite: Boolean, val graba: Boolean, val destinos: List<String>, val conectados: Int)
 
     private class Lectura(
         val temperatura: Double, val bateria: Int, val enchufado: Boolean,
         val termico: Int, val margen: Float, val memoriaMb: Long,
     )
 
-    private class Prueba(val minutos: Int, val base: String) {
-        val mp4 = File("$base.mp4")
+    private class Sesion(val minutos: Int, @Volatile var graba: Boolean, val medir: Boolean, val base: String, val mp4: File) {
         val csv = File("$base.csv")
         @Volatile var inicioMs = 0L
         @Volatile var bitrate = BITRATE
@@ -81,7 +85,7 @@ class VivoServicio : Service() {
     private lateinit var muestreo: Handler
     private var stream: MultiStream? = null
     private var proyeccion: MediaProjection? = null
-    private var prueba: Prueba? = null
+    private var sesion: Sesion? = null
     private var destinos = emptyList<Destino>()
 
     override fun onBind(intent: Intent?) = null
@@ -93,10 +97,12 @@ class VivoServicio : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DETENER) {
-            if (prueba != null) terminar("detenida a mano") else if (!activo) stopSelf()
-        } else if (!activo && intent != null) {
-            activo = true
-            estado = "Empezando..."
+            if (sesion != null) terminar("detenida a mano") else if (vivo == null) stopSelf()
+        } else if (intent?.action == SIGUIENTE) {
+            if (vivo != null) Taller.activar(Taller.estudio.siguiente().activaId) else stopSelf()
+        } else if (vivo == null && intent != null) {
+            Taller.abrir(this)
+            vivo = Vivo(0, !intent.getStringArrayListExtra("destinos").isNullOrEmpty(), intent.getBooleanExtra("grabar", false), emptyList(), 0)
             try {
                 startForeground(
                     1, notificacion(),
@@ -106,7 +112,7 @@ class VivoServicio : Service() {
                 empezar(intent)
             } catch (e: Exception) {
                 Log.e(TAG, "empezar", e)
-                estado = "No se pudo empezar: ${e.message}"
+                Taller.mensaje = "No se pudo empezar: ${e.message}"
                 cerrar()
             }
         }
@@ -118,35 +124,43 @@ class VivoServicio : Service() {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("vivo", "En vivo", NotificationManager.IMPORTANCE_LOW))
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val detener = PendingIntent.getService(
-            this, 0, Intent(this, VivoServicio::class.java).setAction(DETENER), PendingIntent.FLAG_IMMUTABLE
-        )
+        fun accion(nombre: String, accion: String) = Notification.Action.Builder(
+            null, nombre,
+            PendingIntent.getService(this, 0, Intent(this, VivoServicio::class.java).setAction(accion), PendingIntent.FLAG_IMMUTABLE)
+        ).build()
         return Notification.Builder(this, "vivo")
             .setSmallIcon(android.R.drawable.presence_video_online)
-            .setContentTitle("MickStudio esta capturando la pantalla")
+            .setContentTitle("MickStudio está capturando la pantalla")
             .setContentIntent(abrir)
-            .addAction(Notification.Action.Builder(null, "Detener", detener).build())
+            .addAction(accion("Siguiente escena", SIGUIENTE))
+            .addAction(accion("Detener", DETENER))
             .build()
     }
 
     private fun empezar(intent: Intent) {
-        val carpeta = getExternalFilesDir(null) ?: error("no hay almacenamiento")
-        val p = Prueba(
-            intent.getIntExtra("minutos", 30),
-            File(carpeta, SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())).path
+        val privada = getExternalFilesDir(null) ?: error("no hay almacenamiento")
+        // Android 10 no deja escribir con ruta en la carpeta publica; ahi queda en la de la app.
+        val publica = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "MickStudio")
+        val carpeta = if (Build.VERSION.SDK_INT >= 30 && (publica.isDirectory || publica.mkdirs())) publica else privada
+        val nombre = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val p = Sesion(
+            intent.getIntExtra("minutos", 0), intent.getBooleanExtra("grabar", false),
+            intent.getBooleanExtra("medir", false), File(privada, nombre).path, File(carpeta, "$nombre.mp4")
         )
-        val necesarios = (BITRATE + AUDIO_BITRATE) / 8L * 60 * p.minutos * 12 / 10
-        if (carpeta.usableSpace < necesarios) error("hacen falta ${necesarios / 1_000_000} MB libres")
+        if (p.graba) {
+            val necesarios = ESPACIO_MINIMO + (BITRATE + AUDIO_BITRATE) / 8L * 60 * p.minutos * 12 / 10
+            if (carpeta.usableSpace < necesarios) error("hacen falta ${necesarios / 1_000_000} MB libres")
+        }
 
         @Suppress("DEPRECATION")
         val permiso = intent.getParcelableExtra<Intent>("permiso") ?: error("falta el permiso de pantalla")
         val pantalla = getSystemService(MediaProjectionManager::class.java)
-            .getMediaProjection(android.app.Activity.RESULT_OK, permiso) ?: error("Android nego la captura")
+            .getMediaProjection(android.app.Activity.RESULT_OK, permiso) ?: error("Android negó la captura")
         proyeccion = pantalla
         destinos = intent.getStringArrayListExtra("destinos").orEmpty().mapIndexed(::Destino)
 
         val alCortarse = object : MediaProjection.Callback() {
-            override fun onStop() = fallo("Android corto la captura de pantalla")
+            override fun onStop() = fallo("Android cortó la captura de pantalla")
         }
         // MultiStream exige al menos un destino aunque solo se grabe; sin conectar no hace nada.
         val avisos = destinos.ifEmpty { listOf(Destino(0, "")) }
@@ -158,45 +172,35 @@ class VivoServicio : Service() {
         // Por hardware o nada: caer a software en silencio invalidaria la medicion.
         s.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
         if (!s.prepareVideo(ANCHO, ALTO, BITRATE, FPS) || !s.prepareAudio(48_000, true, AUDIO_BITRATE)) {
-            error("el telefono no acepta ${ANCHO}x$ALTO a $FPS fps por hardware")
+            error("el teléfono no acepta ${ANCHO}x$ALTO a $FPS fps por hardware")
         }
         s.getGlInterface().apply {
             // Una pantalla quieta no entrega cuadros, y las plataformas cortan un vivo sin video.
             // Al doble: RootEncoder suma lo que tarda en dibujar a cada espera y a FPS daba 27.
             // El limitador de fps descarta lo que sobra.
             setForceRender(true, FPS * 2)
-            setFilter(ImageFilterRender().apply {
-                setImage(imagen())
-                setScale(10f, 10f * ANCHO / ALTO)
-                setPosition(88f, 3f)
-            })
+            setFilter(EscenaRender())
         }
 
-        p.csv.writeText("segundo,temp_bateria_c,estado_termico,margen_termico,bateria_pct,enchufado,memoria_mb,bitrate_pedido,destinos\n")
-        prueba = p
-        s.startRecord(p.mp4.path, listener = object : RecordController.Listener {
+        if (p.medir) p.csv.writeText("segundo,temp_bateria_c,estado_termico,margen_termico,bateria_pct,enchufado,memoria_mb,bitrate_pedido,destinos\n")
+        sesion = p
+        if (p.graba) s.startRecord(p.mp4.path, listener = object : RecordController.Listener {
             override fun onStatusChange(status: RecordController.Status) {
-                if (status == RecordController.Status.RECORDING) {
-                    p.inicioMs = SystemClock.elapsedRealtime()
-                    muestreo.post { muestrear(p) }
-                }
+                if (status == RecordController.Status.RECORDING) arranco(p)
             }
             override fun onError(e: Exception?) = fallo("escritura: $e")
         })
         destinos.forEach { it.conectar(s) }
+        if (!p.graba) arranco(p)
         principal.postDelayed(cadaSegundo, 1000)
         // Si el codificador nunca entrega un cuadro, no quedarse "grabando" para siempre.
-        principal.postDelayed({ if (prueba === p && p.inicioMs == 0L) fallo("el codificador no entrego video") }, CADA_MS)
+        principal.postDelayed({ if (sesion === p && p.inicioMs == 0L) fallo("el codificador no entregó video") }, CADA_MS)
     }
 
-    private fun imagen(): Bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also {
-        val lienzo = Canvas(it)
-        val pincel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC1E88E5.toInt() }
-        lienzo.drawCircle(256f, 256f, 250f, pincel)
-        pincel.color = Color.WHITE
-        pincel.textSize = 220f
-        pincel.textAlign = Paint.Align.CENTER
-        lienzo.drawText("MS", 256f, 335f, pincel)
+    private fun arranco(p: Sesion) {
+        if (p.inicioMs != 0L) return
+        p.inicioMs = SystemClock.elapsedRealtime()
+        muestreo.post { muestrear(p) }
     }
 
     /** Un destino RTMP. Todo se toca en el hilo principal salvo lo marcado como volatil. */
@@ -228,8 +232,8 @@ class VivoServicio : Service() {
         }
 
         fun linea() = "$nombre: " + when {
-            abandonado -> "SIN CONEXION, se agotaron los reintentos"
-            conectado -> "en vivo, %.1f Mbps, %d descartados".format(subidaBps / 1e6, descartados)
+            abandonado -> "sin conexión, no se pudo reconectar"
+            conectado -> "%.1f Mbps".format(subidaBps / 1e6) + if (descartados > 0) ", $descartados cuadros perdidos" else ""
             else -> "conectando"
         }
 
@@ -240,14 +244,14 @@ class VivoServicio : Service() {
                 conectado = true
                 conexiones++
                 // RootEncoder no repone los reintentos al reconectar: se agotarian en un vivo largo.
-                if (prueba != null) red.setReTries(REINTENTOS)
+                if (sesion != null) red.setReTries(REINTENTOS)
                 Log.i(TAG, "$nombre conectado, vez $conexiones")
             }
         }
 
         override fun onConnectionFailed(reason: String) {
             principal.post {
-                if (prueba == null) return@post
+                if (sesion == null) return@post
                 conectado = false
                 subidaBps = 0
                 // La URL lleva la clave: nunca va a pantalla ni a logs.
@@ -269,7 +273,7 @@ class VivoServicio : Service() {
 
     private val cadaSegundo = object : Runnable {
         override fun run() {
-            val p = prueba ?: return
+            val p = sesion ?: return
             val s = stream ?: return
             val conectados = destinos.filter { it.conectado }
             conectados.forEach { it.contar() }
@@ -282,6 +286,7 @@ class VivoServicio : Service() {
                     s.setVideoBitrateOnFly(nuevo)
                 }
             }
+            vivo = Vivo(p.inicioMs, destinos.isNotEmpty(), p.graba, destinos.map { it.linea() }, conectados.size)
             principal.postDelayed(this, 1000)
         }
     }
@@ -300,26 +305,36 @@ class VivoServicio : Service() {
         )
     }
 
-    private fun muestrear(p: Prueba) {
-        if (prueba !== p) return
+    private fun muestrear(p: Sesion) {
+        if (sesion !== p) return
         val l = leer()
         p.lecturas += l
         val pasaron = SystemClock.elapsedRealtime() - p.inicioMs
         val s = pasaron / 1000
         val redes = destinos.joinToString(";") { "${if (it.conectado) 1 else 0}/${it.subidaBps}/${it.enviados}/${it.descartados}" }
-        p.csv.appendText("$s,${l.temperatura},${l.termico},${l.margen},${l.bateria},${if (l.enchufado) 1 else 0},${l.memoriaMb},${p.bitrate},$redes\n")
-        estado = buildString {
-            append("%d:%02d de %d min\nBateria: %.1f C, %d%%\nEstado termico: %d de 6".format(s / 60, s % 60, p.minutos, l.temperatura, l.bateria, l.termico))
-            if (l.enchufado) append("\nENCHUFADO: la temperatura no vale")
-            destinos.forEach { append("\n").append(it.linea()) }
-        }
-        val falta = p.minutos * 60_000L - pasaron
+        if (p.medir) p.csv.appendText("$s,${l.temperatura},${l.termico},${l.margen},${l.bateria},${if (l.enchufado) 1 else 0},${l.memoriaMb},${p.bitrate},$redes\n")
+        // 0 minutos = hasta que se detenga a mano.
+        val falta = if (p.minutos == 0) Long.MAX_VALUE else p.minutos * 60_000L - pasaron
         when {
-            l.termico >= PowerManager.THERMAL_STATUS_CRITICAL -> fallo("calor critico")
-            falta <= 0 -> principal.post { if (prueba === p) terminar("completa") }
+            l.termico >= PowerManager.THERMAL_STATUS_CRITICAL -> fallo("el teléfono se calentó demasiado")
+            p.graba && p.mp4.parentFile!!.usableSpace < ESPACIO_MINIMO / 2 -> principal.post { sinEspacio(p) }
+            falta <= 0 -> principal.post { if (sesion === p) terminar("completa") }
             else -> muestreo.postDelayed({ muestrear(p) }, minOf(CADA_MS, falta))
         }
     }
+
+    /** Sin lugar se cierra la grabacion antes de que se rompa. Si hay un vivo, el vivo sigue. */
+    private fun sinEspacio(p: Sesion) {
+        if (sesion !== p) return
+        if (destinos.none { !it.abandonado }) return terminar("cortada, no queda espacio libre")
+        stream!!.stopRecord()
+        p.graba = false
+        publicar(p)
+        Taller.mensaje = "Se llenó el teléfono: la grabación se cerró y el vivo sigue."
+        muestreo.postDelayed({ muestrear(p) }, CADA_MS)
+    }
+
+    private fun publicar(p: Sesion) = MediaScannerConnection.scanFile(this, arrayOf(p.mp4.path), arrayOf("video/mp4"), null)
 
     private fun fallo(motivo: String) {
         Log.e(TAG, motivo)
@@ -327,59 +342,70 @@ class VivoServicio : Service() {
     }
 
     private fun terminar(motivo: String) {
-        val p = prueba ?: return
+        val p = sesion ?: return
         destinos.filter { it.conectado }.forEach { it.contar() }
-        prueba = null
-        estado = "Analizando el archivo..."
-        stream!!.stopRecord()
+        sesion = null
+        if (p.graba) stream!!.stopRecord()
         destinos.forEach { stream!!.stopStream(MultiType.RTMP, it.indice) }
         stream!!.release()
         proyeccion?.stop()
+        if (p.graba) publicar(p)
+        val aviso = when {
+            motivo.startsWith("cortada") -> "Se detuvo: ${motivo.removePrefix("cortada, ")}."
+            p.graba -> "Grabación guardada en ${p.mp4.parentFile?.parentFile?.name}/${p.mp4.parentFile?.name}."
+            else -> "Transmisión terminada."
+        }
         muestreo.post {
-            val resumen = try {
-                resumir(p, motivo)
-            } catch (e: Exception) {
-                Log.e(TAG, "resumir", e)
-                "Prueba $motivo, pero el MP4 no se puede leer: ${e.message}"
+            if (p.medir) {
+                val resumen = try {
+                    resumir(p, motivo)
+                } catch (e: Exception) {
+                    Log.e(TAG, "resumir", e)
+                    "Prueba $motivo, pero el MP4 no se puede leer: ${e.message}"
+                }
+                File("${p.base}.txt").writeText(resumen + "\n")
+                Log.i(TAG, resumen)
             }
-            File("${p.base}.txt").writeText(resumen + "\n")
-            Log.i(TAG, resumen)
-            estado = resumen
-            principal.post { cerrar() }
+            principal.post {
+                Taller.mensaje = aviso
+                cerrar()
+            }
         }
     }
 
     private fun cerrar() {
         principal.removeCallbacks(cadaSegundo)
-        prueba = null
+        sesion = null
         runCatching { stream?.release() }
         stream = null
         runCatching { proyeccion?.stop() }
         proyeccion = null
-        activo = false
+        vivo = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     /** El archivo manda: lo que no llego al MP4 se perdio, sin importar en que etapa. */
-    private fun resumir(p: Prueba, motivo: String): String {
+    private fun resumir(p: Sesion, motivo: String): String {
         val archivo = ContadorCuadros(FPS)
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(p.mp4.path)
-            val pista = (0 until extractor.trackCount).first {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/")
+        if (p.graba) {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(p.mp4.path)
+                val pista = (0 until extractor.trackCount).first {
+                    extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/")
+                }
+                extractor.selectTrack(pista)
+                val marcas = ArrayList<Long>()
+                while (extractor.sampleTime >= 0) {
+                    marcas += extractor.sampleTime
+                    extractor.advance()
+                }
+                marcas.sort()
+                marcas.forEach(archivo::nuevo)
+            } finally {
+                extractor.release()
             }
-            extractor.selectTrack(pista)
-            val marcas = ArrayList<Long>(p.minutos * 60 * FPS)
-            while (extractor.sampleTime >= 0) {
-                marcas += extractor.sampleTime
-                extractor.advance()
-            }
-            marcas.sort()
-            marcas.forEach(archivo::nuevo)
-        } finally {
-            extractor.release()
         }
         p.lecturas += leer()
         val l = p.lecturas
