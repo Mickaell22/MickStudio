@@ -1,9 +1,11 @@
 # MickStudio
 
-Un estudio tipo OBS dentro del telefono, **solo para Android**: escenas, fuentes, mezclador de audio, grabar
-y transmitir, sin necesitar una PC.
+Un estudio tipo OBS dentro del telefono, **solo para Android**, para transmitir juegos del
+movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritorio:
+escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
-Estado: **idea** (2026-12-28). Sin codigo todavia. Nombre provisional.
+Estado: **prueba minima** (2026-12-28). Hay una app que mide si la base aguanta; todavia
+no es el estudio. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -14,7 +16,15 @@ Ya existen apps para transmitir desde el telefono (Streamlabs, PRISM Live Studio
 Larix Broadcaster), pero no le resultan tan buenas como OBS.
 
 **Pendiente:** anotar que le falta exactamente a cada una. Esa lista define el
-producto; sin ella se terminaria haciendo una alternativa mas.
+producto; sin ella se terminaria haciendo una alternativa mas. Usaba **PRISM Live**.
+
+Lo que ya se sabe (2026-12-28):
+
+- Es para **transmitir juegos del telefono**: lo principal es la pantalla con el audio del
+  juego y el microfono. La camara es secundaria.
+- Tiene que salir a **varios destinos a la vez** (Twitch, Kick).
+- Tiene que ser mas elaborado que compartir pantalla: capas, escenas y control como en OBS.
+- Le gustaria una **camara virtual** que Discord detecte (ver "Discord y camara virtual").
 
 ## Que es y que no es
 
@@ -26,7 +36,7 @@ producto; sin ella se terminaria haciendo una alternativa mas.
 | OBS escritorio | En el telefono |
 |---|---|
 | Escenas | Varias, con cambio al toque y transicion |
-| Fuentes | Camara, pantalla, imagen, texto; despues video y web |
+| Fuentes | Pantalla, imagen, texto; despues camara, video y web |
 | Lienzo | Mover, escalar, recortar y ordenar capas con los dedos |
 | Mezclador | Microfono y audio interno, con volumen, silencio y medidor |
 | Salida | Grabar a archivo y transmitir por RTMP/RTMPS; despues SRT |
@@ -36,29 +46,49 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 
 ## Primera version
 
-1. Una escena con camara, imagen y texto, editable en el lienzo.
-2. Grabar a MP4 con codificacion por hardware.
-3. Captura de pantalla y audio interno.
-4. Varias escenas y cambio en vivo.
-5. Transmitir por RTMPS a YouTube o Twitch, con reconexion si cae la red.
+1. Capturar pantalla, audio del juego y microfono; grabar y transmitir a varios destinos
+   RTMPS con reconexion. Es lo que mide la prueba minima.
+2. Capas de imagen y texto sobre el juego, editables en el lienzo.
+3. Varias escenas y cambio en vivo, tambien con un control flotante sobre el juego.
+4. Mezclador: volumen y silencio de juego y microfono por separado.
+5. Perfiles con las claves guardadas cifradas.
+6. Despues: camara en un recuadro, alertas y chat (fuente web).
 
 Cada paso se prueba en un telefono real antes de seguir con el proximo.
+
+## Discord y camara virtual
+
+- **Camara virtual: Android no se la permite a una app comun.** La interfaz existe, pero
+  pide un permiso reservado a apps del sistema (`CREATE_VIRTUAL_DEVICE`).
+- **Capturar a la vez en MickStudio y en Discord tampoco**: al empezar una captura de
+  pantalla, Android corta la anterior.
+- **Camino posible**: MickStudio dibuja las capas como ventana flotante sobre el juego y
+  Discord comparte la pantalla completa, con las capas incluidas. Sin transmitir a Twitch o
+  Kick en ese momento. Falta probarlo.
+- Con una PC a mano: enviar el vivo a OBS y usar ahi su camara virtual.
 
 ## Tecnica propuesta
 
 - **Kotlin nativo**, no Flutter: casi todo el trabajo es camara, GPU, codificador y
   servicios de Android, y con Flutter habria que escribirlo nativo igual.
-- Camara con Camera2/CameraX, pantalla con `MediaProjection`, composicion con OpenGL
-  ES y codificacion con `MediaCodec`.
-- Evaluar primero **RootEncoder** (codificacion y RTMP/SRT en Android) antes de
-  escribir esa parte. Confirmar licencia y mantenimiento.
+- Pantalla con `MediaProjection`, composicion con OpenGL ES y codificacion con `MediaCodec`.
+- **RootEncoder** 2.8.2 para captura, composicion en GPU, codificacion y RTMP/RTMPS a varios
+  destinos (`MultiStream`). Licencia Apache-2.0 y con versiones nuevas en 2026. Cosas a saber:
+  - No repone los reintentos al reconectar: hay que llamar a `setReTries` en cada conexion.
+  - Sus contadores de red vuelven a cero al reconectar.
+  - Sin `setForceRender`, una pantalla quieta deja de mandar video.
+- **Un codificador para todos los destinos**: ahorra calor, pero el destino con peor red
+  decide la calidad de todos, y la subida de internet se multiplica por cada destino.
+- **Si se agrega la camara, cuidado con el calor**: en el TECNO POVA 5, con la plantilla de
+  grabacion de video, el servicio de camara uso 219% de CPU (la app, 39%), el telefono llego a
+  estado termico 3 de 6 y se perdieron cuadros.
 - Las claves de transmision se guardan cifradas con Android Keystore y nunca salen en
   logs.
 
 ## Rendimiento (requisito, no mejora posterior)
 
-- **El video no sale de la GPU**: camara y pantalla entran como texturas, se componen
-  con OpenGL ES y van directo a la superficie del codificador, sin copiar cuadros a
+- **El video no sale de la GPU**: la pantalla entra como textura, se compone
+  con OpenGL ES y va directo a la superficie del codificador, sin copiar cuadros a
   la CPU.
 - **Un solo codificador** cuando grabar y transmitir usan la misma calidad.
 - **Componer solo lo que cambia**: texto e imagenes se dibujan una vez y se reutilizan.
@@ -86,15 +116,45 @@ fijan con los resultados de la prueba minima.
 
 ## Preguntas para quien la pidio
 
-- Que apps probo y que le falto en cada una.
-- Para que la quiere: juegos del telefono, camara en vivo, clases, eventos.
-- En que modelo de telefono y con que version de Android.
-- Grabar, transmitir o las dos; a que plataforma.
+- Que le falto en PRISM Live.
+- En que modelo de telefono, con que version de Android y que juegos.
+- Cuanta subida de internet tiene: a 6 Mbps por destino, dos destinos piden mas de 12.
 - Si es un encargo pagado, para cuando, y si quiere publicarla en Play Store.
+
+## Prueba minima
+
+Pantalla, audio del juego y microfono, con una imagen encima: se graba y se transmite a
+1080p, 30 fps y 6 Mbps, midiendo cuadros perdidos, red y temperatura. Corre como servicio,
+asi que sigue mientras se juega.
+
+Compilar e instalar (en NixOS; en otro sistema, JDK 17, Gradle 8.14 y el SDK 35):
+
+```sh
+nix-shell --run "gradle testDebugUnitTest assembleDebug"
+adb push app/build/outputs/apk/debug/app-debug.apk /data/local/tmp/ms.apk
+adb shell pm install -r /data/local/tmp/ms.apk
+```
+
+Tocar "Transmitir", pegar las claves y aceptar la captura de **toda la pantalla**. Las claves
+no se guardan. Con "solo probar" Twitch recibe el video sin salir en vivo; Kick no tiene ese
+modo. **Todo lo que aparece en pantalla sale en el vivo, notificaciones incluidas**: activar
+"No molestar". Para medir temperatura, desenchufar el telefono.
+
+Contra un servidor RTMP propio, sin cuentas (solo en builds de depuracion):
+
+```sh
+adb reverse tcp:1935 tcp:1935
+adb shell am start -n com.mickaell.mickstudio/.MainActivity --ei minutos 3 \
+  --es destinos rtmp://127.0.0.1:1935/app/a,rtmp://127.0.0.1:1935/app/b
+```
+
+Cada prueba deja el MP4, un CSV con una lectura cada 10 segundos y un TXT con el resumen:
+
+```sh
+adb pull /sdcard/Android/data/com.mickaell.mickstudio/files mediciones
+```
 
 ## Para el chat que siga
 
-Empezar por las preguntas de arriba. Si no hay respuestas todavia, hacer una prueba
-minima: camara mas una imagen encima, grabadas a 1080p durante 30 minutos en un
-telefono real, midiendo fotogramas perdidos y temperatura. Eso dice si la base
-aguanta antes de construir la interfaz.
+Terminar las mediciones y seguir con "Primera version". Falta saber que extrana de OBS que
+PRISM no le daba, y en que telefono lo va a usar.
