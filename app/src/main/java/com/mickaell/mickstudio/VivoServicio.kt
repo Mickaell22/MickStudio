@@ -162,7 +162,9 @@ class VivoServicio : Service() {
         }
         s.getGlInterface().apply {
             // Una pantalla quieta no entrega cuadros, y las plataformas cortan un vivo sin video.
-            setForceRender(true, FPS)
+            // Al doble: RootEncoder suma lo que tarda en dibujar a cada espera y a FPS daba 27.
+            // El limitador de fps descarta lo que sobra.
+            setForceRender(true, FPS * 2)
             setFilter(ImageFilterRender().apply {
                 setImage(imagen())
                 setScale(10f, 10f * ANCHO / ALTO)
