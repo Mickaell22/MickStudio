@@ -6,11 +6,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-/** Ajustes de este equipo: local.properties (no va a Git) o variable de entorno. */
-val twitchClientId: String = Properties().run {
+/** Ajustes de este equipo, con claves incluidas: local.properties, que no va a Git. */
+val ajustes = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-    getProperty("twitch.clientId") ?: System.getenv("TWITCH_CLIENT_ID") ?: ""
-}.trim()
+}
+val twitchClientId = (ajustes.getProperty("twitch.clientId") ?: System.getenv("TWITCH_CLIENT_ID") ?: "").trim()
 require(twitchClientId.all { it.isLetterOrDigit() }) { "twitch.clientId tiene caracteres inválidos" }
 
 android {
@@ -23,8 +23,19 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.0.1"
+        versionName = "0.1.0"
         buildConfigField("String", "TWITCH_CLIENT_ID", "\"$twitchClientId\"")
+    }
+
+    // Sin firma configurada, assembleRelease deja un APK sin firmar en vez de fallar.
+    ajustes.getProperty("firma.archivo")?.let { archivo ->
+        signingConfigs.create("propia") {
+            storeFile = file(archivo)
+            storePassword = ajustes.getProperty("firma.clave")
+            keyAlias = "mickstudio"
+            keyPassword = storePassword
+        }
+        buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("propia") }
     }
 
     compileOptions {

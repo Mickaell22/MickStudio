@@ -171,6 +171,11 @@ adb push app/build/outputs/apk/debug/app-debug.apk /data/local/tmp/ms.apk
 adb shell pm install -r /data/local/tmp/ms.apk
 ```
 
+Para pasarsela a otra persona, un APK firmado (`gradle assembleRelease`). La firma sale de
+`local.properties`, que no va a Git: `firma.archivo` (ruta del almacen, con el alias `mickstudio`)
+y `firma.clave`. **Guardar copia de los dos**: sin esa llave no se puede actualizar la app a quien
+ya la instalo. La version de depuracion lleva otra firma: hay que desinstalarla antes.
+
 Tocar "Transmitir", conectar las cuentas y aceptar la captura de **toda la pantalla**. Con "Probar Twitch sin salir en vivo", Twitch recibe el video sin salir en vivo; Kick no tiene ese
 modo. **Todo lo que aparece en pantalla sale en el vivo, notificaciones incluidas**: activar
 "No molestar". Para medir temperatura, desenchufar el telefono.

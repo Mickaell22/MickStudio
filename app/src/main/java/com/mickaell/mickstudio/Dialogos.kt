@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 
 private val PALETA = listOf(
     "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF000000, "Rojo" to 0xFFE53935, "Naranja" to 0xFFFB8C00, "Amarillo" to 0xFFFFD600,
@@ -54,6 +56,9 @@ private fun Dialogo(
     contenido: @Composable () -> Unit,
 ) = AlertDialog(
     onDismissRequest = alCerrar,
+    // Sin esto el teclado tapa los botones en vez de encoger el dialogo.
+    modifier = Modifier.safeDrawingPadding().padding(vertical = 8.dp),
+    properties = DialogProperties(decorFitsSystemWindows = false),
     title = { Text(titulo) },
     text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) { contenido() } },
     confirmButton = { TextButton(alConfirmar, enabled = puede) { Text(confirmar) } },
