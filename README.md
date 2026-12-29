@@ -154,6 +154,22 @@ Cada prueba deja el MP4, un CSV con una lectura cada 10 segundos y un TXT con el
 adb pull /sdcard/Android/data/com.mickaell.mickstudio/files mediciones
 ```
 
+### Resultados (TECNO POVA 5, Helio G99, Android 14; 2026-12-28)
+
+Pruebas de 3 minutos, enchufado, a dos destinos locales por cable USB:
+
+| Escena | fps | Cuadros perdidos | Estado termico | Bateria | Memoria maxima |
+|---|---|---|---|---|---|
+| Pantalla quieta | 27,67 | 3,0% | 0 de 6 | 38 a 37 C | 341 MB |
+| Ruido animado y escena tipo juego, con `setForceRender` al doble | 30,00 | 0,24% | 0 de 6 | 37 a 38 C | 342 MB |
+
+- **Corte de un destino**: se reconecto solo y el otro no perdio la conexion.
+- **Bitrate**: con la escena tipo juego sube de 1 a 6 Mbps en unos 40 segundos. Con ruido puro
+  el codificador no obedece (10 a 15 Mbps pedidos 6); es un caso irreal.
+- **Sin medir**: red lenta sostenida con una escena normal; si un destino lento afecta al
+  otro (por USB no se puede: adb frena todos los canales juntos); un juego real; 30 minutos
+  desenchufado; Twitch y Kick de verdad; que se oiga el audio del juego.
+
 ## Para el chat que siga
 
 Terminar las mediciones y seguir con "Primera version". Falta saber que extrana de OBS que
