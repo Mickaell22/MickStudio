@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -124,6 +125,22 @@ fun DialogoNombre(titulo: String, inicial: String, confirmar: String, alCerrar: 
     var nombre by remember { mutableStateOf(inicial) }
     Dialogo(titulo, confirmar, nombre.isNotBlank(), alCerrar, { alConfirmar(nombre.trim()); alCerrar() }) {
         OutlinedTextField(nombre, { nombre = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true)
+    }
+}
+
+@Composable
+fun DialogoActualizar(alCerrar: () -> Unit, alActualizar: () -> Unit) {
+    val v = Actualizador.nueva ?: return
+    val avance = Actualizador.avance
+    Dialogo("Versión ${v.numero}", if (avance == null) "Actualizar" else "Descargando", avance == null, alCerrar, alActualizar) {
+        Actualizador.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (avance != null) {
+            LinearProgressIndicator({ avance }, Modifier.fillMaxWidth())
+            Text("%.0f de %.0f MB".format(avance * v.bytes / 1e6, v.bytes / 1e6))
+        } else {
+            Text("Son %.0f MB. Tus escenas y cuentas se conservan.".format(v.bytes / 1e6))
+            if (v.notas.isNotEmpty()) Text(v.notas)
+        }
     }
 }
 

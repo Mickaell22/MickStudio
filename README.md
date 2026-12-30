@@ -5,7 +5,7 @@ movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritor
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
 Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
-varios destinos, y control flotante sobre el juego. Faltan el mezclador y los perfiles de calidad. Nombre provisional.
+varios destinos, y control flotante sobre el juego. Faltan el mezclador y los perfiles de calidad. El logo es temporal. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -99,6 +99,17 @@ app empieza a capturar y si se toca "dejar de compartir". Es del sistema y no se
   Android lo captura como cualquier ventana; se quita desde el menu de arriba. Android presta el
   permiso de ventana flotante durante la captura y lo retira al cortarse, por eso no se pide.
 - **"Compartir informe"**, en el mismo menu, junta version, telefono y que fue pasando, sin claves.
+
+## Actualizar desde la app
+
+Al abrirse busca en los releases de GitHub (`actualizaciones.repo` en `gradle.properties`), y con
+"Actualizar" descarga e instala; Android siempre pide confirmar. Para que una version se ofrezca:
+
+- La etiqueta es el numero (`v0.3.0`), mayor que el instalado, y `versionCode` tambien sube.
+- El release lleva un `.apk` firmado con la misma llave. Cuentan los de prueba, no los borradores.
+- Lo que va antes de "## Instalar" en las notas se muestra en la app.
+
+Google Play no permite que una app se actualice por su cuenta: para publicarla ahi hay que quitarlo.
 
 ## Conectar Twitch y Kick
 

@@ -43,6 +43,7 @@ class Acciones(
     val retomar: () -> Unit,
     val flotante: (Boolean) -> Unit,
     val compartirInforme: () -> Unit,
+    val actualizar: () -> Unit,
 )
 
 private sealed interface Abierto {
@@ -52,6 +53,7 @@ private sealed interface Abierto {
     data object EscenaNueva : Abierto
     data object Destinos : Abierto
     data object Detener : Abierto
+    data object Actualizar : Abierto
 }
 
 @Composable
@@ -67,6 +69,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f)) {
                     BarraEstado(acciones)
+                    AvisoVersion { abierto = it }
                     Lienzo(proporcionTelefono, Modifier.weight(1f).fillMaxWidth())
                     FilaEscenas { abierto = it }
                 }
@@ -76,6 +79,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
                 }
             } else Column(Modifier.fillMaxSize()) {
                 BarraEstado(acciones)
+                AvisoVersion { abierto = it }
                 // Alto exacto del lienzo 16:9 mas su margen; con pantallas bajas cede ante la lista.
                 Lienzo(
                     proporcionTelefono,
@@ -102,6 +106,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             if (VivoServicio.vivo == null) Taller.activar(nueva.id)
         }
         Abierto.Destinos -> DialogoDestinos(cerrar, acciones.abrirNavegador, acciones.flotante, acciones.transmitir)
+        Abierto.Actualizar -> DialogoActualizar({ abierto = null; Actualizador.cancelar() }, acciones.actualizar)
         Abierto.Detener -> DialogoDetener(cerrar, acciones.detener)
     }
 }
@@ -162,9 +167,25 @@ private fun BarraEstado(acciones: Acciones) {
                 DropdownMenuItem(
                     { Text(if (puesto) "Quitar control flotante" else "Activar control flotante") }, { menu = false; acciones.flotante(!puesto) }
                 )
+                if (vivo == null) DropdownMenuItem({ Text("Buscar actualización") }, { menu = false; Actualizador.buscar(aMano = true) })
                 DropdownMenuItem({ Text("Compartir informe") }, { menu = false; acciones.compartirInforme() })
             }
         }
+    }
+}
+
+/** En pleno vivo no aparece: instalar cierra la app. */
+@Composable
+private fun AvisoVersion(abrir: (Abierto) -> Unit) {
+    val nueva = Actualizador.nueva ?: return
+    if (VivoServicio.vivo != null) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Hay una versión nueva: ${nueva.numero}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        TextButton({ abrir(Abierto.Actualizar) }, Modifier.heightIn(min = 48.dp)) { Text("Actualizar") }
     }
 }
 

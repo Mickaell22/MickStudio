@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         Flotante.abrir(applicationContext)
         Taller.abrir(applicationContext)
         Cuentas.abrir(applicationContext)
+        Actualizador.buscar(aMano = false)
         val lado = Point().also {
             @Suppress("DEPRECATION")
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(it)
@@ -104,6 +105,15 @@ class MainActivity : ComponentActivity() {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } catch (_: ActivityNotFoundException) {
                     Taller.mensaje = "Permite a MickStudio mostrarse sobre otras apps en los ajustes de Android."
+                }
+            },
+            actualizar = {
+                if (packageManager.canRequestPackageInstalls()) Actualizador.instalar(this) else try {
+                    // Primero el permiso: al darlo, Android puede reiniciar la app y perder la descarga.
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    Actualizador.error = "Permite instalar apps desde MickStudio y vuelve a tocar Actualizar."
+                } catch (_: ActivityNotFoundException) {
+                    Actualizador.error = "Permite instalar apps desde MickStudio en los ajustes de Android."
                 }
             },
             compartirInforme = { Registro.compartir(this) },
