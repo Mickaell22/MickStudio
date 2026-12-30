@@ -22,8 +22,8 @@ android {
         // Android 10: desde ahi existen el estado termico y el audio interno.
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "TWITCH_CLIENT_ID", "\"$twitchClientId\"")
     }
 

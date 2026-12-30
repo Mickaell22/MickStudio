@@ -4,10 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.app.Service
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.SurfaceTexture
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaScannerConnection
@@ -22,13 +24,18 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.sources.OrientationConfig
+import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.input.sources.video.VideoSource
 import com.pedro.encoder.utils.CodecUtil
 import com.pedro.library.base.recording.RecordController
 import com.pedro.library.multiple.MultiStream
@@ -49,7 +56,21 @@ private const val REINTENTOS = 20
 private const val ESPERA_REINTENTO_MS = 3_000L
 private const val CONEXION_ESTABLE_MS = 10_000L
 private const val CADA_MS = 10_000L
+private const val ESPERA_RETOMAR_MS = 5 * 60_000L
 private const val ESPACIO_MINIMO = 500_000_000L
+
+/** Reemplaza a la captura mientras no la hay. Se orienta igual que ella para que la salida no gire. */
+private class SinPantalla : VideoSource() {
+    private var andando = false
+    override fun create(width: Int, height: Int, fps: Int, rotation: Int) = true
+    override fun start(surfaceTexture: SurfaceTexture) { this.surfaceTexture = surfaceTexture; andando = true }
+    override fun stop() { andando = false }
+    override fun release() {}
+    override fun isRunning() = andando
+    override fun getOrientationConfig() = OrientationConfig(
+        cameraOrientation = 0, isPortrait = (rotation == 90 || rotation == 270) != (height > width), forced = OrientationForced.NONE
+    )
+}
 
 /**
  * Captura la pantalla con el audio del juego y el microfono, compone la escena activa de
@@ -60,13 +81,31 @@ class VivoServicio : Service() {
     companion object {
         const val DETENER = "detener"
         const val SIGUIENTE = "siguiente"
+        const val RETOMAR = "retomar"
+
+        /** Sin captura, la capa de la pantalla no se dibuja. La lee el hilo de GL. */
+        @Volatile var hayPantalla = false
+            private set
+
+        private var alCambiarMicrofono: (() -> Unit)? = null
+        var microfono by mutableStateOf(true)
+            private set
+
+        fun ponerMicrofono(si: Boolean) {
+            microfono = si
+            alCambiarMicrofono?.invoke()
+        }
 
         /** Null cuando no se graba ni se transmite. */
         var vivo by mutableStateOf<Vivo?>(null)
             private set
     }
 
-    class Vivo(val empezo: Long, val transmite: Boolean, val graba: Boolean, val destinos: List<String>, val conectados: Int)
+    /** [corte]: por que se perdio la captura, si el vivo sigue sin ella. */
+    class Vivo(
+        val empezo: Long, val transmite: Boolean, val graba: Boolean, val destinos: List<String>, val conectados: Int,
+        val corte: String? = null,
+    )
 
     private class Lectura(
         val temperatura: Double, val bateria: Int, val enchufado: Boolean,
@@ -87,6 +126,8 @@ class VivoServicio : Service() {
     private var stream: MultiStream? = null
     private var proyeccion: MediaProjection? = null
     private var sesion: Sesion? = null
+    private var mezcla: MixAudioSource? = null
+    private var corte: String? = null
     private var destinos = emptyList<Destino>()
 
     override fun onBind(intent: Intent?) = null
@@ -94,6 +135,8 @@ class VivoServicio : Service() {
     override fun onCreate() {
         super.onCreate()
         muestreo = Handler(HandlerThread("muestreo").apply { start() }.looper)
+        Registro.abrir(this)
+        alCambiarMicrofono = ::aplicarMicrofono
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -101,18 +144,18 @@ class VivoServicio : Service() {
             if (sesion != null) terminar("detenida a mano") else if (vivo == null) stopSelf()
         } else if (intent?.action == SIGUIENTE) {
             if (vivo != null) Taller.activar(Taller.estudio.siguiente().activaId) else stopSelf()
+        } else if (intent?.action == RETOMAR) {
+            if (sesion != null) retomar(intent) else if (vivo == null) stopSelf()
         } else if (vivo == null && intent != null) {
             Taller.abrir(this)
+            microfono = true
             vivo = Vivo(0, !intent.getStringArrayListExtra("destinos").isNullOrEmpty(), intent.getBooleanExtra("grabar", false), emptyList(), 0)
             try {
-                startForeground(
-                    1, notificacion(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                        if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-                )
+                alFrente()
                 empezar(intent)
             } catch (e: Exception) {
                 Log.e(TAG, "empezar", e)
+                Registro.anota("no empezo: ${e.javaClass.simpleName}")
                 Taller.mensaje = "No se pudo empezar: ${e.message}"
                 cerrar()
             }
@@ -120,6 +163,12 @@ class VivoServicio : Service() {
         // El permiso de pantalla no se puede reutilizar: si Android mata el servicio, no revive.
         return START_NOT_STICKY
     }
+
+    private fun alFrente() = startForeground(
+        1, notificacion(),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+            if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+    )
 
     private fun notificacion(): Notification {
         getSystemService(NotificationManager::class.java)
@@ -153,25 +202,22 @@ class VivoServicio : Service() {
             if (carpeta.usableSpace < necesarios) error("hacen falta ${necesarios / 1_000_000} MB libres")
         }
 
-        @Suppress("DEPRECATION")
-        val permiso = intent.getParcelableExtra<Intent>("permiso") ?: error("falta el permiso de pantalla")
-        val pantalla = getSystemService(MediaProjectionManager::class.java)
-            .getMediaProjection(android.app.Activity.RESULT_OK, permiso) ?: error("Android negó la captura")
+        val pantalla = captura(intent)
         proyeccion = pantalla
         destinos = intent.getStringArrayListExtra("destinos").orEmpty().mapIndexed(::Destino)
 
-        val alCortarse = object : MediaProjection.Callback() {
-            override fun onStop() = fallo("Android cortó la captura de pantalla")
-        }
         // MultiStream exige al menos un destino aunque solo se grabe; sin conectar no hace nada.
         val avisos = destinos.ifEmpty { listOf(Destino(0, "")) }
         val s = MultiStream(
             this, avisos.toTypedArray<ConnectChecker>(), null, null, null,
-            ScreenSource(this, pantalla, alCortarse), MixAudioSource(pantalla)
+            ScreenSource(this, pantalla, alCortarse(pantalla)), MixAudioSource(pantalla).also { mezcla = it }
         )
         stream = s
+        hayPantalla = true
+        Registro.anota("empieza: ${destinos.size} destinos, graba=${p.graba}, flotante=${Flotante.querido}, permiso=${Settings.canDrawOverlays(this)}")
         // Por hardware o nada: caer a software en silencio invalidaria la medicion.
-        s.forceCodecType(CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+        val emulador = BuildConfig.DEBUG && Build.HARDWARE == "ranchu"
+        s.forceCodecType(if (emulador) CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND else CodecUtil.CodecType.HARDWARE, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
         if (!s.prepareVideo(ANCHO, ALTO, BITRATE, FPS) || !s.prepareAudio(48_000, true, AUDIO_BITRATE)) {
             error("el teléfono no acepta ${ANCHO}x$ALTO a $FPS fps por hardware")
         }
@@ -197,6 +243,90 @@ class VivoServicio : Service() {
         // Si el codificador nunca entrega un cuadro, no quedarse "grabando" para siempre.
         principal.postDelayed({ if (sesion === p && p.inicioMs == 0L) fallo("el codificador no entregó video") }, CADA_MS)
     }
+
+    private fun captura(intent: Intent): MediaProjection {
+        @Suppress("DEPRECATION")
+        val permiso = intent.getParcelableExtra<Intent>("permiso") ?: error("falta el permiso de pantalla")
+        return getSystemService(MediaProjectionManager::class.java)
+            .getMediaProjection(android.app.Activity.RESULT_OK, permiso) ?: error("Android negó la captura")
+    }
+
+    private fun alCortarse(cual: MediaProjection) = object : MediaProjection.Callback() {
+        override fun onStop() {
+            principal.post { if (sesion != null && proyeccion === cual) seCorto() }
+        }
+    }
+
+    /**
+     * Android corta la captura al bloquear la pantalla (desde Android 16), si otra app empieza a
+     * capturar o si se toca "dejar de compartir". El vivo sigue con el resto de la escena y en
+     * silencio, por si la persona no se entero, hasta que vuelva a dar permiso.
+     */
+    private fun seCorto() {
+        val p = sesion ?: return
+        val bloqueada = !getSystemService(PowerManager::class.java).isInteractive ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val motivo = if (bloqueada) "se bloqueó la pantalla" else "otra app empezó a capturar o se dejó de compartir la pantalla"
+        Registro.anota("captura cortada a los ${(SystemClock.elapsedRealtime() - p.inicioMs) / 1000} s: $motivo")
+        if (destinos.none { !it.abandonado }) return terminar("cortada, $motivo")
+        proyeccion = null
+        mezcla = null
+        hayPantalla = false
+        corte = motivo
+        try {
+            stream!!.changeVideoSource(SinPantalla())
+            stream!!.changeAudioSource(MicrophoneSource().apply { mute() })
+        } catch (e: Exception) {
+            Log.e(TAG, "seguir sin pantalla", e)
+            return terminar("cortada, $motivo")
+        }
+        publicarEstado()
+        avisarCorte(motivo)
+        principal.postDelayed(rendirse, ESPERA_RETOMAR_MS)
+    }
+
+    private val rendirse = Runnable { corte?.let { terminar("cortada, $it") } }
+
+    private fun retomar(intent: Intent) {
+        if (corte == null) return
+        try {
+            alFrente()
+            val pantalla = captura(intent)
+            proyeccion = pantalla
+            stream!!.changeVideoSource(ScreenSource(this, pantalla, alCortarse(pantalla)))
+            stream!!.changeAudioSource(MixAudioSource(pantalla).also { mezcla = it })
+            aplicarMicrofono()
+            hayPantalla = true
+            corte = null
+            principal.removeCallbacks(rendirse)
+            getSystemService(NotificationManager::class.java).cancel(2)
+            Registro.anota("captura retomada")
+            publicarEstado()
+        } catch (e: Exception) {
+            Log.e(TAG, "retomar", e)
+            Registro.anota("no se pudo retomar: ${e.javaClass.simpleName}")
+            val fallida = proyeccion
+            proyeccion = null
+            runCatching { fallida?.stop() }
+            Taller.mensaje = "No se pudo volver a capturar. Inténtalo otra vez."
+        }
+    }
+
+    private fun avisarCorte(motivo: String) {
+        val avisos = getSystemService(NotificationManager::class.java)
+        avisos.createNotificationChannel(NotificationChannel("cortes", "Captura cortada", NotificationManager.IMPORTANCE_HIGH))
+        avisos.notify(
+            2, Notification.Builder(this, "cortes")
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("El vivo sigue, pero sin tu pantalla")
+                .setContentText("Toca para volver a capturar: $motivo.")
+                .setContentIntent(PendingIntent.getActivity(this, 1, MainActivity.retomar(this), PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true).build()
+        )
+    }
+
+    /** Solo el microfono: `mute()` de la mezcla calla tambien el juego. */
+    private fun aplicarMicrofono() { mezcla?.microphoneVolume = if (microfono) 1f else 0f }
 
     private fun arranco(p: Sesion) {
         if (p.inicioMs != 0L) return
@@ -251,7 +381,7 @@ class VivoServicio : Service() {
                 // Se espera a que dure: con una clave mala el servidor acepta y corta, y seria eterno.
                 val esta = conexiones
                 principal.postDelayed({ if (sesion != null && conectado && conexiones == esta) red.setReTries(REINTENTOS) }, CONEXION_ESTABLE_MS)
-                Log.i(TAG, "$nombre conectado, vez $conexiones")
+                Registro.anota("$nombre conectado, vez $conexiones")
             }
         }
 
@@ -262,7 +392,7 @@ class VivoServicio : Service() {
                 fallo = true
                 subidaBps = 0
                 // La URL lleva la clave: nunca va a pantalla ni a logs.
-                Log.w(TAG, "$nombre sin conexion: ${ocultarClave(reason, url)}")
+                Registro.anota("$nombre sin conexion: ${ocultarClave(reason, url)}")
                 // Los otros destinos y la grabacion siguen aunque este se caiga del todo.
                 if (!red.reTry(ESPERA_REINTENTO_MS, reason)) {
                     abandonado = true
@@ -293,9 +423,15 @@ class VivoServicio : Service() {
                     s.setVideoBitrateOnFly(nuevo)
                 }
             }
-            vivo = Vivo(p.inicioMs, destinos.isNotEmpty(), p.graba, destinos.map { it.linea() }, conectados.size)
+            publicarEstado()
             principal.postDelayed(this, 1000)
         }
+    }
+
+    private fun publicarEstado() {
+        val p = sesion ?: return
+        vivo = Vivo(p.inicioMs, destinos.isNotEmpty(), p.graba, destinos.map { it.linea() }, destinos.count { it.conectado }, corte)
+        Flotante.actualizar(this)
     }
 
     private fun leer(): Lectura {
@@ -352,13 +488,15 @@ class VivoServicio : Service() {
         val p = sesion ?: return
         destinos.filter { it.conectado }.forEach { it.contar() }
         sesion = null
+        Registro.anota("termina a los ${(SystemClock.elapsedRealtime() - p.inicioMs) / 1000} s: $motivo, termico max ${p.lecturas.maxOfOrNull { it.termico }}" +
+            destinos.joinToString("") { "; ${it.resumen()}" })
         if (p.graba) stream!!.stopRecord()
         destinos.forEach { stream!!.stopStream(MultiType.RTMP, it.indice) }
         stream!!.release()
         proyeccion?.stop()
         if (p.graba) publicar(p)
         val aviso = when {
-            motivo.startsWith("cortada") -> "Se detuvo: ${motivo.removePrefix("cortada, ")}."
+            motivo.startsWith("cortada") -> "Se detuvo: ${motivo.removePrefix("cortada, ")}." + if (p.graba) " Lo grabado hasta ahí quedó guardado." else ""
             p.graba -> "Grabación guardada en ${p.mp4.parentFile?.parentFile?.name}/${p.mp4.parentFile?.name}."
             else -> "Transmisión terminada."
         }
@@ -387,7 +525,13 @@ class VivoServicio : Service() {
         stream = null
         runCatching { proyeccion?.stop() }
         proyeccion = null
+        mezcla = null
+        corte = null
+        hayPantalla = false
+        principal.removeCallbacks(rendirse)
+        getSystemService(NotificationManager::class.java).cancel(2)
         vivo = null
+        Flotante.actualizar(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -438,6 +582,7 @@ class VivoServicio : Service() {
     }
 
     override fun onDestroy() {
+        alCambiarMicrofono = null
         muestreo.looper.quitSafely()
         super.onDestroy()
     }

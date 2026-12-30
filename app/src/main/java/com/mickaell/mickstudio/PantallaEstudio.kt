@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -39,6 +40,9 @@ class Acciones(
     val grabar: () -> Unit,
     val transmitir: (destinos: List<String>, grabar: Boolean) -> Unit,
     val detener: () -> Unit,
+    val retomar: () -> Unit,
+    val flotante: (Boolean) -> Unit,
+    val compartirInforme: () -> Unit,
 )
 
 private sealed interface Abierto {
@@ -62,7 +66,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             val altura = maxHeight
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f)) {
-                    BarraEstado()
+                    BarraEstado(acciones)
                     Lienzo(proporcionTelefono, Modifier.weight(1f).fillMaxWidth())
                     FilaEscenas { abierto = it }
                 }
@@ -71,7 +75,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
                     BarraAcciones(acciones) { abierto = it }
                 }
             } else Column(Modifier.fillMaxSize()) {
-                BarraEstado()
+                BarraEstado(acciones)
                 // Alto exacto del lienzo 16:9 mas su margen; con pantallas bajas cede ante la lista.
                 Lienzo(
                     proporcionTelefono,
@@ -97,7 +101,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             Taller.cambiar { it.copy(escenas = it.escenas + nueva) }
             if (VivoServicio.vivo == null) Taller.activar(nueva.id)
         }
-        Abierto.Destinos -> DialogoDestinos(cerrar, acciones.abrirNavegador, acciones.transmitir)
+        Abierto.Destinos -> DialogoDestinos(cerrar, acciones.abrirNavegador, acciones.flotante, acciones.transmitir)
         Abierto.Detener -> DialogoDetener(cerrar, acciones.detener)
     }
 }
@@ -109,8 +113,13 @@ private fun Icono(@DrawableRes icono: Int, nombre: String, activo: Boolean = tru
     }
 
 @Composable
-private fun BarraEstado() {
+private fun BarraEstado(acciones: Acciones) {
     val vivo = VivoServicio.vivo
+    val ventana = LocalView.current
+    DisposableEffect(vivo != null) {
+        ventana.keepScreenOn = vivo != null
+        onDispose { ventana.keepScreenOn = false }
+    }
     var ahora by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(vivo != null) {
         while (vivo != null) { ahora = SystemClock.elapsedRealtime(); delay(500) }
@@ -119,6 +128,7 @@ private fun BarraEstado() {
     val texto = when {
         vivo == null -> "Fuera del aire"
         vivo.empezo == 0L -> "Empezando…"
+        vivo.corte != null -> "Sin tu pantalla$tiempo"
         !vivo.transmite -> "Grabando$tiempo"
         vivo.conectados == 0 -> "Conectando…"
         else -> "En vivo$tiempo"
@@ -128,12 +138,33 @@ private fun BarraEstado() {
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             // Cifras de ancho fijo: si no, el reloj baila cada segundo.
             Text(texto, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            vivo?.corte?.let {
+                Text("En silencio: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             vivo?.destinos?.forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Icono(R.drawable.ic_undo, "Deshacer", Taller.puedeDeshacer) { Taller.deshacer() }
         Icono(R.drawable.ic_redo, "Rehacer", Taller.puedeRehacer) { Taller.rehacer() }
+        if (vivo != null) {
+            val mic = VivoServicio.microfono
+            Icono(
+                if (mic) R.drawable.ic_mic else R.drawable.ic_mic_off, if (mic) "Silenciar micrófono" else "Activar micrófono",
+                tinte = if (mic) LocalContentColor.current else MaterialTheme.colorScheme.error
+            ) { VivoServicio.ponerMicrofono(!mic) }
+        }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            Icono(R.drawable.ic_more_vert, "Más opciones") { menu = true }
+            DropdownMenu(menu, { menu = false }) {
+                val puesto = Flotante.querido
+                DropdownMenuItem(
+                    { Text(if (puesto) "Quitar control flotante" else "Activar control flotante") }, { menu = false; acciones.flotante(!puesto) }
+                )
+                DropdownMenuItem({ Text("Compartir informe") }, { menu = false; acciones.compartirInforme() })
+            }
+        }
     }
 }
 
@@ -310,12 +341,18 @@ private fun BarraAcciones(acciones: Acciones, abrir: (Abierto) -> Unit) {
         if (vivo == null) {
             OutlinedButton(acciones.grabar, alto.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Grabar") }
             Button({ abrir(Abierto.Destinos) }, alto.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transmitir") }
-        } else Button(
+        } else {
+            if (vivo.corte != null) Button(acciones.retomar, alto.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Volver a capturar") }
+            Button(
             { if (vivo.transmite) abrir(Abierto.Detener) else acciones.detener() }, alto.weight(1f), enabled = vivo.empezo > 0,
             colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         ) {
             Icon(painterResource(R.drawable.ic_stop), null)
-            Text(if (vivo.transmite) "Terminar transmisión" else "Detener grabación", Modifier.padding(start = 8.dp))
+            Text(
+                when { vivo.corte != null -> "Terminar"; vivo.transmite -> "Terminar transmisión"; else -> "Detener grabación" },
+                Modifier.padding(start = 8.dp)
+            )
+        }
         }
     }
 }

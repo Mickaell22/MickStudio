@@ -135,7 +135,8 @@ fun DialogoDetener(alCerrar: () -> Unit, alDetener: () -> Unit) =
 
 /** Las cuentas quedan guardadas (ver [Cuentas]); aca se elige a cuales transmitir esta vez. */
 @Composable
-fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alEmpezar: (destinos: List<String>, grabar: Boolean) -> Unit) {
+fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alElegirFlotante: (Boolean) -> Unit,
+    alEmpezar: (destinos: List<String>, grabar: Boolean) -> Unit) {
     val cuentaTwitch = Cuentas.todas[Cuentas.TWITCH]
     val cuentaKick = Cuentas.todas[Cuentas.KICK]
     var usarTwitch by remember { mutableStateOf(true) }
@@ -182,6 +183,7 @@ fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alEm
             )
             Clave("Clave de Kick", kick) { kick = it }
         }
+        Interruptor("Control flotante para cambiar de escena sobre el juego", Flotante.querido, alElegirFlotante)
         Interruptor("Grabar también en el teléfono", grabar) { grabar = it }
     }
     SesionTwitch.codigo?.let { codigo ->

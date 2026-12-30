@@ -119,6 +119,7 @@ class EscenaRender : BaseFilterRender() {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         for (i in p.capas.indices) {
             val pantalla = p.capas[i].tipo == Tipo.PANTALLA
+            if (pantalla && !VivoServicio.hayPantalla) continue
             if (!pantalla && p.texturas[i] == 0) p.texturas[i] = textura(p.dibujos[i])
             val tex = if (pantalla) previousTexId else p.texturas[i]
             // 0 = la imagen todavia esta cargando: se saltea sin frenar el video.

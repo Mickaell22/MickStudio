@@ -8,7 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application
+        android:icon="@mipmap/ic_app"
         android:allowBackup="false"
         android:label="MickStudio"
         android:theme="@android:style/Theme.Material.NoActionBar">

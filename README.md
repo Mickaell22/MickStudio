@@ -5,7 +5,7 @@ movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritor
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
 Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
-varios destinos. Faltan el control flotante, el mezclador y los perfiles de calidad. Nombre provisional.
+varios destinos, y control flotante sobre el juego. Faltan el mezclador y los perfiles de calidad. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -48,8 +48,8 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 1. Hecho: capturar pantalla, audio del juego y microfono; grabar y transmitir a varios destinos
    RTMPS con reconexion.
 2. Hecho: capas de pantalla, imagen, texto y color, editables en el lienzo. Falta recortar.
-3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app o la notificacion. Falta
-   el control flotante sobre el juego.
+3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app, la notificacion o el
+   control flotante sobre el juego.
 4. Mezclador: volumen y silencio de juego y microfono por separado.
 5. Hecho: cuentas de Twitch y Kick guardadas cifradas. Faltan los perfiles de calidad.
 6. Despues: camara en un recuadro, alertas y chat (fuente web).
@@ -85,6 +85,20 @@ Por que esta hecho asi:
 - **`EscenaRender` compone todo en una pasada**. Los filtros de RootEncoder hacen una pasada de
   pantalla completa por capa y no dejan poner nada debajo de la captura.
 - Textos e imagenes son mapas de bits que comparten el editor y la salida, asi se ven igual.
+
+## Cuando Android corta la captura
+
+Android la corta al **bloquear la pantalla** (comprobado en Android 16), si otra
+app empieza a capturar y si se toca "dejar de compartir". Es del sistema y no se puede evitar:
+
+- **Transmitiendo**, el vivo sigue con el resto de la escena, sin la pantalla y en silencio. Se
+  vuelve con "Volver a capturar" en la app o tocando la notificacion; a los 5 minutos termina.
+  En silencio a proposito: quien bloqueo el telefono puede no saber que sigue en vivo.
+- **Solo grabando**, se cierra el archivo y queda guardado.
+- **Control flotante**: mientras se ve, la pantalla no se apaga sola. Sale en el video, porque
+  Android lo captura como cualquier ventana; se quita desde el menu de arriba. Android presta el
+  permiso de ventana flotante durante la captura y lo retira al cortarse, por eso no se pide.
+- **"Compartir informe"**, en el mismo menu, junta version, telefono y que fue pasando, sin claves.
 
 ## Conectar Twitch y Kick
 
@@ -205,4 +219,4 @@ Pruebas de 3 minutos, enchufado, a dos destinos locales por cable USB:
 
 ## Para el chat que siga
 
-Seguir con "Primera version" por el control flotante, y terminar las mediciones.
+Seguir con "Primera version" por el mezclador, y terminar las mediciones.
