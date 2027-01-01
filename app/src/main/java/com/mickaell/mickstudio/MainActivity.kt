@@ -1,17 +1,11 @@
 package com.mickaell.mickstudio
 
-import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.graphics.Point
 import android.hardware.display.DisplayManager
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Display
@@ -21,66 +15,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 
-/** Pide permisos y abre las pantallas de Android; el trabajo lo hace [VivoServicio]. */
+/** El editor. Los permisos los pide [CapturaActivity] y el trabajo lo hace [VivoServicio]. */
 class MainActivity : ComponentActivity() {
 
     companion object {
         /** Con la app a la vista, el control flotante solo estorba. */
         var alFrente = false
             private set
-
-        fun retomar(ctx: Context): Intent =
-            Intent(ctx, MainActivity::class.java).setAction(VivoServicio.RETOMAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-
-    private var retomando = false
-
-    private var destinos = emptyList<String>()
-    private var grabar = false
 
     private val pedirImagen = registerForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null) Taller.agregarImagen(this, uri)
     }
 
-    private val pedirPermisos = registerForActivityResult(RequestMultiplePermissions()) {
-        if (tieneMicrofono()) pedirPantalla()
-        else Taller.mensaje = "Android exige el permiso de micrófono para capturar el audio del juego. Actívalo en los ajustes de la app."
-    }
-
-    private val pedirCaptura = registerForActivityResult(StartActivityForResult()) { r ->
-        val permiso = r.data
-        if (r.resultCode != RESULT_OK || permiso == null) {
-            Taller.mensaje = if (retomando) "El vivo sigue sin tu pantalla." else "Sin permiso para capturar la pantalla no se puede empezar."
-        } else if (retomando) {
-            startService(Intent(this, VivoServicio::class.java).setAction(VivoServicio.RETOMAR).putExtra("permiso", permiso))
-        } else if (destinos.isEmpty() && !grabar) {
-            // Android cerro la app mientras se pedia el permiso y se perdio lo elegido.
-            Taller.mensaje = "Android reinició la app mientras pedía permiso. Vuelve a intentarlo."
-        } else {
-            val medir = opcion("minutos")
-            startForegroundService(
-                Intent(this, VivoServicio::class.java)
-                    .putExtra("permiso", permiso)
-                    .putExtra("grabar", grabar)
-                    .putExtra("minutos", medir?.toIntOrNull()?.coerceIn(1, 240) ?: 0)
-                    .putExtra("medir", medir != null)
-                    .putStringArrayListExtra("destinos", ArrayList(destinos))
-            )
-        }
-        destinos = emptyList()
-        retomando = false
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        Registro.abrir(applicationContext)
-        Flotante.abrir(applicationContext)
-        Taller.abrir(applicationContext)
-        Cuentas.abrir(applicationContext)
         Actualizador.buscar(aMano = false)
         val lado = Point().also {
             @Suppress("DEPRECATION")
@@ -95,17 +46,18 @@ class MainActivity : ComponentActivity() {
                     SesionTwitch.fallar("No hay un navegador para abrir Twitch. Pega tu clave a mano.")
                 }
             },
-            grabar = { empezar(emptyList(), true) },
-            transmitir = ::empezar,
-            retomar = ::retomarCaptura,
+            grabar = { startActivity(CapturaActivity.intent(this, CapturaActivity.GRABAR)) },
+            transmitir = { Accesos.recordar(this, it); startActivity(CapturaActivity.intent(this, CapturaActivity.TRANSMITIR)) },
+            retomar = { startActivity(CapturaActivity.intent(this, VivoServicio.RETOMAR)) },
             flotante = { si ->
                 Flotante.elegir(this, si)
                 // Con una captura en marcha ya deberia haber permiso; si no, este Android no lo presta.
-                if (si && VivoServicio.hayPantalla && !Settings.canDrawOverlays(this)) try {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                } catch (_: ActivityNotFoundException) {
-                    Taller.mensaje = "Permite a MickStudio mostrarse sobre otras apps en los ajustes de Android."
-                }
+                if (si && VivoServicio.hayPantalla && !Settings.canDrawOverlays(this)) pedirBurbuja(this)
+            },
+            burbujaSiempre = { si ->
+                Flotante.elegirSiempre(this, si)
+                // Sin una captura en marcha Android no presta el permiso: lo tiene que dar la persona.
+                if (si && !Settings.canDrawOverlays(this)) pedirBurbuja(this)
             },
             actualizar = {
                 if (packageManager.canRequestPackageInstalls()) Actualizador.instalar(this) else try {
@@ -126,58 +78,38 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         alFrente = true
         Flotante.actualizar(this)
-        if (intent.action == VivoServicio.RETOMAR) {
-            // Se consume: girar o volver a la app no debe pedirlo otra vez.
-            intent = Intent(this, MainActivity::class.java)
-            retomarCaptura()
-        }
+        atender()
     }
 
     override fun onStop() {
         super.onStop()
         alFrente = false
         Flotante.actualizar(this)
+        Accesos.publicar(this)
     }
 
-    private fun retomarCaptura() {
-        if (VivoServicio.vivo?.corte == null || retomando) return
-        retomando = true
-        pedirPantalla()
+    /** La burbuja o un acceso directo quisieron transmitir y falta elegir a donde. */
+    private fun atender() {
+        if (intent.action != CapturaActivity.TRANSMITIR) return
+        // Se consume: volver a la app no debe abrirlo otra vez.
+        intent = Intent(this, MainActivity::class.java)
+        if (VivoServicio.vivo == null) Accesos.pedirDestinos = true
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (alFrente && intent.action == VivoServicio.RETOMAR) {
-            setIntent(Intent(this, MainActivity::class.java))
-            retomarCaptura()
-        }
+        if (alFrente) atender()
         // Banco de pruebas: transmitir a un servidor propio sin pasar por el formulario.
-        opcion("destinos")?.let { if (VivoServicio.vivo == null) empezar(it.split(','), opcion("grabar") != null) }
+        opcion("destinos")?.let { d ->
+            val prueba = CapturaActivity.intent(this, CapturaActivity.TRANSMITIR)
+                .putStringArrayListExtra("destinos", ArrayList(d.split(','))).putExtra("grabar", opcion("grabar") != null)
+            opcion("minutos")?.toIntOrNull()?.let { prueba.putExtra("minutos", it.coerceIn(1, 240)) }
+            startActivity(prueba)
+        }
     }
 
     /** Opciones de prueba por adb. Fuera de depuracion otra app podria elegir el destino. */
     private fun opcion(nombre: String): String? =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra(nombre) else null
-
-    private fun tieneMicrofono() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-    private fun empezar(a: List<String>, conGrabacion: Boolean) {
-        destinos = a
-        grabar = conGrabacion
-        val pedidos = listOfNotNull(
-            Manifest.permission.RECORD_AUDIO,
-            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null
-        )
-        if (tieneMicrofono()) pedirPantalla() else pedirPermisos.launch(pedidos.toTypedArray())
-    }
-
-    /** Desde Android 14 se podria elegir "una sola app", y al salir de ella se corta: se pide la pantalla entera. */
-    private fun pedirPantalla() {
-        val m = getSystemService(MediaProjectionManager::class.java)
-        pedirCaptura.launch(
-            if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-            else m.createScreenCaptureIntent()
-        )
-    }
 }

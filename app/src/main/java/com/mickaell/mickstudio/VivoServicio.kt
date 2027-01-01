@@ -87,15 +87,6 @@ class VivoServicio : Service() {
         @Volatile var hayPantalla = false
             private set
 
-        private var alCambiarMicrofono: (() -> Unit)? = null
-        var microfono by mutableStateOf(true)
-            private set
-
-        fun ponerMicrofono(si: Boolean) {
-            microfono = si
-            alCambiarMicrofono?.invoke()
-        }
-
         /** Null cuando no se graba ni se transmite. */
         var vivo by mutableStateOf<Vivo?>(null)
             private set
@@ -105,7 +96,19 @@ class VivoServicio : Service() {
     class Vivo(
         val empezo: Long, val transmite: Boolean, val graba: Boolean, val destinos: List<String>, val conectados: Int,
         val corte: String? = null,
-    )
+    ) {
+        fun estado(ahora: Long): String {
+            val s = (ahora - empezo).coerceAtLeast(0) / 1000
+            val tiempo = "  %d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+            return when {
+                empezo == 0L -> "Empezando…"
+                corte != null -> "Sin tu pantalla$tiempo"
+                !transmite -> "Grabando$tiempo"
+                conectados == 0 -> "Conectando…"
+                else -> "En vivo$tiempo"
+            }
+        }
+    }
 
     private class Lectura(
         val temperatura: Double, val bateria: Int, val enchufado: Boolean,
@@ -135,8 +138,7 @@ class VivoServicio : Service() {
     override fun onCreate() {
         super.onCreate()
         muestreo = Handler(HandlerThread("muestreo").apply { start() }.looper)
-        Registro.abrir(this)
-        alCambiarMicrofono = ::aplicarMicrofono
+        Sonido.alCambiar = ::aplicarSonido
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -147,8 +149,7 @@ class VivoServicio : Service() {
         } else if (intent?.action == RETOMAR) {
             if (sesion != null) retomar(intent) else if (vivo == null) stopSelf()
         } else if (vivo == null && intent != null) {
-            Taller.abrir(this)
-            microfono = true
+            Sonido.silenciar(false)
             vivo = Vivo(0, !intent.getStringArrayListExtra("destinos").isNullOrEmpty(), intent.getBooleanExtra("grabar", false), emptyList(), 0)
             try {
                 alFrente()
@@ -156,7 +157,7 @@ class VivoServicio : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "empezar", e)
                 Registro.anota("no empezo: ${e.javaClass.simpleName}")
-                Taller.mensaje = "No se pudo empezar: ${e.message}"
+                avisar(this, "No se pudo empezar: ${e.message}")
                 cerrar()
             }
         }
@@ -213,6 +214,7 @@ class VivoServicio : Service() {
             ScreenSource(this, pantalla, alCortarse(pantalla)), MixAudioSource(pantalla).also { mezcla = it }
         )
         stream = s
+        aplicarSonido()
         hayPantalla = true
         Registro.anota("empieza: ${destinos.size} destinos, graba=${p.graba}, flotante=${Flotante.querido}, permiso=${Settings.canDrawOverlays(this)}")
         // Por hardware o nada: caer a software en silencio invalidaria la medicion.
@@ -295,7 +297,7 @@ class VivoServicio : Service() {
             proyeccion = pantalla
             stream!!.changeVideoSource(ScreenSource(this, pantalla, alCortarse(pantalla)))
             stream!!.changeAudioSource(MixAudioSource(pantalla).also { mezcla = it })
-            aplicarMicrofono()
+            aplicarSonido()
             hayPantalla = true
             corte = null
             principal.removeCallbacks(rendirse)
@@ -308,7 +310,7 @@ class VivoServicio : Service() {
             val fallida = proyeccion
             proyeccion = null
             runCatching { fallida?.stop() }
-            Taller.mensaje = "No se pudo volver a capturar. Inténtalo otra vez."
+            avisar(this, "No se pudo volver a capturar. Inténtalo otra vez.")
         }
     }
 
@@ -320,13 +322,17 @@ class VivoServicio : Service() {
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle("El vivo sigue, pero sin tu pantalla")
                 .setContentText("Toca para volver a capturar: $motivo.")
-                .setContentIntent(PendingIntent.getActivity(this, 1, MainActivity.retomar(this), PendingIntent.FLAG_IMMUTABLE))
+                .setContentIntent(PendingIntent.getActivity(this, 1, CapturaActivity.intent(this, RETOMAR), PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true).build()
         )
     }
 
     /** Solo el microfono: `mute()` de la mezcla calla tambien el juego. */
-    private fun aplicarMicrofono() { mezcla?.microphoneVolume = if (microfono) 1f else 0f }
+    private fun aplicarSonido() {
+        val m = mezcla ?: return
+        m.microphoneVolume = if (Sonido.silenciado) 0f else Sonido.microfono
+        m.internalVolume = Sonido.juego
+    }
 
     private fun arranco(p: Sesion) {
         if (p.inicioMs != 0L) return
@@ -473,7 +479,7 @@ class VivoServicio : Service() {
         stream!!.stopRecord()
         p.graba = false
         publicar(p)
-        Taller.mensaje = "Se llenó el teléfono: la grabación se cerró y el vivo sigue."
+        avisar(this, "Se llenó el teléfono: la grabación se cerró y el vivo sigue.")
         muestreo.postDelayed({ muestrear(p) }, CADA_MS)
     }
 
@@ -512,7 +518,9 @@ class VivoServicio : Service() {
                 Log.i(TAG, resumen)
             }
             principal.post {
-                Taller.mensaje = aviso
+                avisar(this, aviso)
+                // Un corte tiene que verse aunque nadie mirara el aviso sobre el juego.
+                if (motivo.startsWith("cortada")) Taller.mensaje = aviso
                 cerrar()
             }
         }
@@ -582,7 +590,7 @@ class VivoServicio : Service() {
     }
 
     override fun onDestroy() {
-        alCambiarMicrofono = null
+        Sonido.alCambiar = null
         muestreo.looper.quitSafely()
         super.onDestroy()
     }

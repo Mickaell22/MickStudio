@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,10 +42,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 
 private val PALETA = listOf(
     "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF000000, "Rojo" to 0xFFE53935, "Naranja" to 0xFFFB8C00, "Amarillo" to 0xFFFFD600,
@@ -145,6 +148,30 @@ fun DialogoActualizar(alCerrar: () -> Unit, alActualizar: () -> Unit) {
 }
 
 @Composable
+fun DialogoSonido(alCerrar: () -> Unit) = AlertDialog(
+    onDismissRequest = alCerrar, title = { Text("Sonido") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Volumen("Juego", Sonido.juego) { Sonido.poner(juego = it) }
+            Volumen("Micrófono", Sonido.microfono) { Sonido.poner(microfono = it) }
+            Text("Se aplica al momento. Por encima de 100% amplifica, y demasiado alto puede sonar roto. Haz una grabación corta para escucharlo.")
+        }
+    },
+    confirmButton = { TextButton(alCerrar) { Text("Listo") } },
+    dismissButton = { TextButton({ Sonido.poner(1f, 1f) }) { Text("Restablecer") } },
+)
+
+@Composable
+private fun Volumen(nombre: String, valor: Float, alCambiar: (Float) -> Unit) = Column {
+    val texto = "${(valor * 100).roundToInt()}%"
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Text(nombre, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(texto, style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurface)
+    }
+    Slider(valor, { alCambiar((it * 20).roundToInt() / 20f) }, Modifier.semantics { contentDescription = nombre; stateDescription = texto }, valueRange = 0f..Sonido.MAXIMO)
+}
+
+@Composable
 fun DialogoDetener(alCerrar: () -> Unit, alDetener: () -> Unit) =
     Dialogo("¿Terminar la transmisión?", "Terminar", true, alCerrar, { alDetener(); alCerrar() }) {
         Text("Se corta en todos los destinos.")
@@ -153,16 +180,17 @@ fun DialogoDetener(alCerrar: () -> Unit, alDetener: () -> Unit) =
 /** Las cuentas quedan guardadas (ver [Cuentas]); aca se elige a cuales transmitir esta vez. */
 @Composable
 fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alElegirFlotante: (Boolean) -> Unit,
-    alEmpezar: (destinos: List<String>, grabar: Boolean) -> Unit) {
+    alEmpezar: (Salida) -> Unit) {
     val cuentaTwitch = Cuentas.todas[Cuentas.TWITCH]
     val cuentaKick = Cuentas.todas[Cuentas.KICK]
-    var usarTwitch by remember { mutableStateOf(true) }
-    var usarKick by remember { mutableStateOf(true) }
+    val ultima = Accesos.salida
+    var usarTwitch by remember { mutableStateOf(ultima?.twitch != false || cuentaTwitch == null) }
+    var usarKick by remember { mutableStateOf(ultima?.kick != false || cuentaKick == null) }
     var twitch by remember { mutableStateOf("") }
     var soloProbar by remember { mutableStateOf(true) }
     var servidorKick by remember { mutableStateOf("") }
     var kick by remember { mutableStateOf("") }
-    var grabar by remember { mutableStateOf(false) }
+    var grabar by remember { mutableStateOf(ultima?.grabar == true) }
 
     val faltaKick = cuentaKick == null && kick.isNotBlank() && destino(servidorKick, kick) == null
     val aTwitch = (cuentaTwitch ?: Cuenta(SERVIDOR_TWITCH, twitch).takeIf { twitch.isNotBlank() })?.takeIf { usarTwitch }
@@ -172,12 +200,7 @@ fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alEl
             if (aTwitch != null && cuentaTwitch == null) Cuentas.poner(Cuentas.TWITCH, aTwitch)
             if (aKick != null && cuentaKick == null) Cuentas.poner(Cuentas.KICK, aKick)
             alCerrar()
-            alEmpezar(
-                listOfNotNull(
-                    aTwitch?.let { destino(it.servidor, it.clave) }?.plus(if (soloProbar) "?bandwidthtest=true" else ""),
-                    aKick?.let { destino(it.servidor, it.clave) }
-                ), grabar
-            )
+            alEmpezar(Salida(aTwitch != null, aKick != null, soloProbar, grabar))
         }) {
         Text("Todo lo que aparezca en tu pantalla se transmite, también las notificaciones. Las claves se guardan cifradas en este teléfono.")
 
@@ -200,7 +223,7 @@ fun DialogoDestinos(alCerrar: () -> Unit, abrirNavegador: (String) -> Unit, alEl
             )
             Clave("Clave de Kick", kick) { kick = it }
         }
-        Interruptor("Control flotante para cambiar de escena sobre el juego", Flotante.querido, alElegirFlotante)
+        Interruptor("Burbuja para controlar el vivo sobre el juego", Flotante.querido, alElegirFlotante)
         Interruptor("Grabar también en el teléfono", grabar) { grabar = it }
     }
     SesionTwitch.codigo?.let { codigo ->

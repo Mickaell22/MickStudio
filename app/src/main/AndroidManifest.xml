@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
+        android:name=".App"
         android:icon="@mipmap/ic_app"
         android:allowBackup="false"
         android:label="MickStudio"
@@ -26,6 +27,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".CapturaActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="behind"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name=".ResultadoInstalacion" android:exported="false" />
         <service
             android:name=".VivoServicio"

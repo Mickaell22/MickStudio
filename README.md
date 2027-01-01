@@ -5,7 +5,7 @@ movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritor
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
 Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
-varios destinos, y control flotante sobre el juego. Faltan el mezclador y los perfiles de calidad. El logo es temporal. Nombre provisional.
+varios destinos, mezclador y burbuja para manejar todo sobre el juego. Faltan los perfiles de calidad. El logo es temporal. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -48,9 +48,10 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 1. Hecho: capturar pantalla, audio del juego y microfono; grabar y transmitir a varios destinos
    RTMPS con reconexion.
 2. Hecho: capas de pantalla, imagen, texto y color, editables en el lienzo. Falta recortar.
-3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app, la notificacion o el
-   control flotante sobre el juego.
-4. Mezclador: volumen y silencio de juego y microfono por separado.
+3. Hecho: varias escenas y cambio en vivo, con fundido, desde la app, la notificacion o la
+   burbuja sobre el juego.
+4. Hecho: mezclador, con volumen de juego y microfono por separado y silencio del microfono.
+   Falta el medidor de nivel.
 5. Hecho: cuentas de Twitch y Kick guardadas cifradas. Faltan los perfiles de calidad.
 6. Despues: camara en un recuadro, alertas y chat (fuente web).
 
@@ -92,13 +93,25 @@ Android la corta al **bloquear la pantalla** (comprobado en Android 16), si otra
 app empieza a capturar y si se toca "dejar de compartir". Es del sistema y no se puede evitar:
 
 - **Transmitiendo**, el vivo sigue con el resto de la escena, sin la pantalla y en silencio. Se
-  vuelve con "Volver a capturar" en la app o tocando la notificacion; a los 5 minutos termina.
+  vuelve con "Volver a capturar" en la app, la burbuja o la notificacion; a los 5 minutos termina.
   En silencio a proposito: quien bloqueo el telefono puede no saber que sigue en vivo.
 - **Solo grabando**, se cierra el archivo y queda guardado.
-- **Control flotante**: mientras se ve, la pantalla no se apaga sola. Sale en el video, porque
-  Android lo captura como cualquier ventana; se quita desde el menu de arriba. Android presta el
-  permiso de ventana flotante durante la captura y lo retira al cortarse, por eso no se pide.
 - **"Compartir informe"**, en el mismo menu, junta version, telefono y que fue pasando, sin claves.
+
+## Manejarlo sin entrar a la app
+
+- **Burbuja**: escenas, microfono, volumenes, terminar y volver a capturar, encima del juego. En vivo,
+  mientras se ve, la pantalla no se apaga sola. Sale en el video, porque Android la captura como a
+  cualquier ventana; se quita desde el menu de arriba.
+- **"Burbuja siempre a mano"**, en ese menu, la deja tambien fuera del vivo, para empezar desde el
+  juego. Pide el permiso de mostrarse sobre otras apps. Sin el, Android lo presta solo mientras dura
+  la captura, y la burbuja se va si se corta.
+- **Accesos directos**: manteniendo apretado el icono estan transmitir, grabar y mostrar la burbuja.
+  Transmitir repite la ultima eleccion, y su nombre dice a donde sale.
+- El permiso de capturar lo pide una actividad invisible (`CapturaActivity`) en su propia tarea: al
+  aceptarlo se vuelve al juego y no a la app. Android lo exige cada vez; no se puede guardar.
+- Se pide siempre la pantalla completa, por eso Android muestra "Compartir una app" como no compatible:
+  asi la captura no se corta al salir de esa app.
 
 ## Actualizar desde la app
 
@@ -230,4 +243,4 @@ Pruebas de 3 minutos, enchufado, a dos destinos locales por cable USB:
 
 ## Para el chat que siga
 
-Seguir con "Primera version" por el mezclador, y terminar las mediciones.
+Seguir con "Primera version" por los perfiles de calidad, y terminar las mediciones.

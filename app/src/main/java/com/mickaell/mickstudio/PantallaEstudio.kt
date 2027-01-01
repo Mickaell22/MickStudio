@@ -38,10 +38,11 @@ class Acciones(
     val elegirImagen: () -> Unit,
     val abrirNavegador: (String) -> Unit,
     val grabar: () -> Unit,
-    val transmitir: (destinos: List<String>, grabar: Boolean) -> Unit,
+    val transmitir: (Salida) -> Unit,
     val detener: () -> Unit,
     val retomar: () -> Unit,
     val flotante: (Boolean) -> Unit,
+    val burbujaSiempre: (Boolean) -> Unit,
     val compartirInforme: () -> Unit,
     val actualizar: () -> Unit,
 )
@@ -54,11 +55,15 @@ private sealed interface Abierto {
     data object Destinos : Abierto
     data object Detener : Abierto
     data object Actualizar : Abierto
+    data object Mezclador : Abierto
 }
 
 @Composable
 fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
     var abierto by remember { mutableStateOf<Abierto?>(null) }
+    LaunchedEffect(Accesos.pedirDestinos) {
+        if (Accesos.pedirDestinos) { abierto = Abierto.Destinos; Accesos.pedirDestinos = false }
+    }
     val avisos = remember { SnackbarHostState() }
     LaunchedEffect(Taller.mensaje) {
         Taller.mensaje?.let { avisos.showSnackbar(it, duration = SnackbarDuration.Long); Taller.mensaje = null }
@@ -68,7 +73,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
             val altura = maxHeight
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f)) {
-                    BarraEstado(acciones)
+                    BarraEstado(acciones) { abierto = it }
                     AvisoVersion { abierto = it }
                     Lienzo(proporcionTelefono, Modifier.weight(1f).fillMaxWidth())
                     FilaEscenas { abierto = it }
@@ -78,7 +83,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
                     BarraAcciones(acciones) { abierto = it }
                 }
             } else Column(Modifier.fillMaxSize()) {
-                BarraEstado(acciones)
+                BarraEstado(acciones) { abierto = it }
                 AvisoVersion { abierto = it }
                 // Alto exacto del lienzo 16:9 mas su margen; con pantallas bajas cede ante la lista.
                 Lienzo(
@@ -107,6 +112,7 @@ fun PantallaEstudio(proporcionTelefono: Float, acciones: Acciones) {
         }
         Abierto.Destinos -> DialogoDestinos(cerrar, acciones.abrirNavegador, acciones.flotante, acciones.transmitir)
         Abierto.Actualizar -> DialogoActualizar({ abierto = null; Actualizador.cancelar() }, acciones.actualizar)
+        Abierto.Mezclador -> DialogoSonido(cerrar)
         Abierto.Detener -> DialogoDetener(cerrar, acciones.detener)
     }
 }
@@ -118,7 +124,7 @@ private fun Icono(@DrawableRes icono: Int, nombre: String, activo: Boolean = tru
     }
 
 @Composable
-private fun BarraEstado(acciones: Acciones) {
+private fun BarraEstado(acciones: Acciones, abrir: (Abierto) -> Unit) {
     val vivo = VivoServicio.vivo
     val ventana = LocalView.current
     DisposableEffect(vivo != null) {
@@ -129,15 +135,7 @@ private fun BarraEstado(acciones: Acciones) {
     LaunchedEffect(vivo != null) {
         while (vivo != null) { ahora = SystemClock.elapsedRealtime(); delay(500) }
     }
-    val tiempo = vivo?.takeIf { it.empezo > 0 }?.let { ((ahora - it.empezo).coerceAtLeast(0) / 1000).let { s -> "  %d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) } } ?: ""
-    val texto = when {
-        vivo == null -> "Fuera del aire"
-        vivo.empezo == 0L -> "Empezando…"
-        vivo.corte != null -> "Sin tu pantalla$tiempo"
-        !vivo.transmite -> "Grabando$tiempo"
-        vivo.conectados == 0 -> "Conectando…"
-        else -> "En vivo$tiempo"
-    }
+    val texto = vivo?.estado(ahora) ?: "Fuera del aire"
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(if (vivo == null) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.error, CircleShape))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -153,19 +151,24 @@ private fun BarraEstado(acciones: Acciones) {
         Icono(R.drawable.ic_undo, "Deshacer", Taller.puedeDeshacer) { Taller.deshacer() }
         Icono(R.drawable.ic_redo, "Rehacer", Taller.puedeRehacer) { Taller.rehacer() }
         if (vivo != null) {
-            val mic = VivoServicio.microfono
+            val mic = !Sonido.silenciado
             Icono(
                 if (mic) R.drawable.ic_mic else R.drawable.ic_mic_off, if (mic) "Silenciar micrófono" else "Activar micrófono",
                 tinte = if (mic) LocalContentColor.current else MaterialTheme.colorScheme.error
-            ) { VivoServicio.ponerMicrofono(!mic) }
+            ) { Sonido.silenciar(mic) }
         }
         var menu by remember { mutableStateOf(false) }
         Box {
             Icono(R.drawable.ic_more_vert, "Más opciones") { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Sonido") }, { menu = false; abrir(Abierto.Mezclador) })
                 val puesto = Flotante.querido
                 DropdownMenuItem(
-                    { Text(if (puesto) "Quitar control flotante" else "Activar control flotante") }, { menu = false; acciones.flotante(!puesto) }
+                    { Text(if (puesto) "Quitar burbuja" else "Activar burbuja") }, { menu = false; acciones.flotante(!puesto) }
+                )
+                if (puesto) DropdownMenuItem(
+                    { Text(if (Flotante.siempre) "Burbuja solo en vivo" else "Burbuja siempre a mano") },
+                    { menu = false; acciones.burbujaSiempre(!Flotante.siempre) }
                 )
                 if (vivo == null) DropdownMenuItem({ Text("Buscar actualización") }, { menu = false; Actualizador.buscar(aMano = true) })
                 DropdownMenuItem({ Text("Compartir informe") }, { menu = false; acciones.compartirInforme() })
