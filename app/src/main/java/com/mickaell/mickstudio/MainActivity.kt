@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     Actualizador.error = "Permite instalar apps desde MickStudio en los ajustes de Android."
                 }
             },
+            chat = { startActivity(Intent(this, ChatActivity::class.java)) },
             compartirInforme = { Registro.compartir(this) },
             detener = { startService(Intent(this, VivoServicio::class.java).setAction(VivoServicio.DETENER)) },
         )

@@ -11,6 +11,7 @@ class App : Application() {
         Cuentas.abrir(this)
         Accesos.abrir(this)
         Sonido.abrir(this)
+        Chat.abrir(this)
         Flotante.abrir(this)
     }
 }

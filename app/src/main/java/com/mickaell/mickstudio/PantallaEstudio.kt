@@ -44,6 +44,7 @@ class Acciones(
     val flotante: (Boolean) -> Unit,
     val burbujaSiempre: (Boolean) -> Unit,
     val compartirInforme: () -> Unit,
+    val chat: () -> Unit,
     val actualizar: () -> Unit,
 )
 
@@ -161,6 +162,7 @@ private fun BarraEstado(acciones: Acciones, abrir: (Abierto) -> Unit) {
         Box {
             Icono(R.drawable.ic_more_vert, "Más opciones") { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Chat") }, { menu = false; acciones.chat() })
                 DropdownMenuItem({ Text("Sonido") }, { menu = false; abrir(Abierto.Mezclador) })
                 val puesto = Flotante.querido
                 DropdownMenuItem(

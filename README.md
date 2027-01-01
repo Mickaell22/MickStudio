@@ -5,7 +5,7 @@ movil a Twitch, Kick y otros **a la vez**, con el control que da OBS en escritor
 escenas, capas, mezclador de audio, grabar y transmitir, sin necesitar una PC.
 
 Estado (2026-12-28): **editor de escenas y capas funcionando**, con grabacion y transmision a
-varios destinos, mezclador y burbuja para manejar todo sobre el juego. Faltan los perfiles de calidad. El logo es temporal. Nombre provisional.
+varios destinos, mezclador, burbuja para manejar todo sobre el juego y los chats de Twitch y Kick juntos. Faltan los perfiles de calidad. El logo es temporal. Nombre provisional.
 
 > Proyecto independiente, no afiliado a OBS Project.
 
@@ -53,7 +53,7 @@ Fuera de alcance: iPhone, plugins de OBS y paridad total con el escritorio.
 4. Hecho: mezclador, con volumen de juego y microfono por separado y silencio del microfono.
    Falta el medidor de nivel.
 5. Hecho: cuentas de Twitch y Kick guardadas cifradas. Faltan los perfiles de calidad.
-6. Despues: camara en un recuadro, alertas y chat (fuente web).
+6. Hecho: chats de Twitch y Kick, juntos o por separado. Despues: camara en un recuadro y alertas.
 
 Cada paso se prueba en un telefono real antes de seguir con el proximo.
 
@@ -112,6 +112,28 @@ app empieza a capturar y si se toca "dejar de compartir". Es del sistema y no se
   aceptarlo se vuelve al juego y no a la app. Android lo exige cada vez; no se puede guardar.
 - Se pide siempre la pantalla completa, por eso Android muestra "Compartir una app" como no compatible:
   asi la captura no se corta al salir de esa app.
+
+## Chat
+
+En el menu de arriba o en la burbuja. Pide el nombre de los canales, no las claves.
+
+- **Todos** junta los mensajes con el logo de cada plataforma. Solo se lee: escribir en todas a la
+  vez no esta, a proposito. No hace falta iniciar sesion.
+- **La pestaña de cada plataforma** muestra su chat oficial, y ahi se escribe con la cuenta de uno.
+  Conviene iniciar sesion desde la app antes de salir en vivo: la ventana flotante sale en el video.
+  Con correo y contraseña; Google no deja entrar desde una pagina dentro de otra app.
+- La ventana flotante toma el teclado solo mientras se la toca: si lo tuviera siempre, el juego
+  perderia el foco y podria pausarse.
+
+Por que esta hecho asi:
+
+- **Twitch** se lee por IRC como anonimo (`justinfan`). Lo que borra un moderador se borra de la lista.
+- **Kick** se lee preguntando cada 3 s a la direccion que usa su propia pagina, que no esta
+  documentada y puede cambiar. Lo oficial son webhooks, que necesitan un servidor.
+- **Para escribir en Kick** su API pide un secreto de desarrollador en cada inicio de sesion, y en una
+  app publica cualquiera lo sacaria del APK. Por eso se usa su chat web.
+- Si la pagina del chat se cae, `onRenderProcessGone` la cierra sola. Sin eso Android cierra la app
+  entera, con el vivo.
 
 ## Actualizar desde la app
 

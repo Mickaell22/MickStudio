@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -46,6 +47,7 @@ object Flotante {
     /** Se escondio a mano: vuelve al abrir la app o con el acceso directo. */
     private var oculta = false
     private var vista: Boton? = null
+    private var chat: VentanaChat? = null
 
     fun abrir(ctx: Context) {
         querido = ajustes(ctx).getBoolean("flotante", true)
@@ -70,11 +72,102 @@ object Flotante {
         val v = vista
         if (MainActivity.alFrente) oculta = false
         val toca = VivoServicio.vivo != null || (siempre && !oculta)
-        if (querido && toca && Settings.canDrawOverlays(ctx) && !MainActivity.alFrente) {
+        if (querido && toca && Settings.canDrawOverlays(ctx) && !MainActivity.alFrente && !aLaVista) {
             if (v == null) vista = Boton(ctx.applicationContext).also { if (!it.mostrar()) vista = null } else v.refrescar()
         } else if (v != null) {
             v.sacar()
             vista = null
+            cerrarChat()
+        }
+    }
+
+    private fun abrirChat(ctx: Context) {
+        if (chat == null) chat = VentanaChat(ctx.applicationContext).takeIf { it.mostrar() }
+    }
+
+    private fun cerrarChat() {
+        chat?.sacar()
+        chat = null
+    }
+
+    /**
+     * El chat sobre el juego. Solo toma el teclado mientras se lo esta tocando: una ventana con
+     * foco se lo quita al juego, y muchos se pausan.
+     */
+    @SuppressLint("ViewConstructor")
+    private class VentanaChat(ctx: Context) : FrameLayout(ctx) {
+        private val ventanas = ctx.getSystemService(WindowManager::class.java)
+        private val pantalla = resources.displayMetrics
+        private val lugar = Ventana(
+            dp(320).coerceAtMost(pantalla.widthPixels), dp(380).coerceAtMost(pantalla.heightPixels * 3 / 4), Ventana.TYPE_APPLICATION_OVERLAY,
+            BANDERAS, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = pantalla.widthPixels; y = dp(40); softInputMode = Ventana.SOFT_INPUT_ADJUST_PAN }
+        private val contenido = ChatVista(ctx) { cerrarChat() }
+
+        init {
+            addView(contenido)
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF101312.toInt()) }
+            clipToOutline = true
+            alpha = .92f
+            contenido.arrastrarCon(Arrastre(lugar) { runCatching { ventanas.updateViewLayout(this, lugar) } })
+        }
+
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) foco(contenido.elegida != null)
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) foco(false)
+            return super.dispatchTouchEvent(e)
+        }
+
+        /** El boton "atras" con el teclado a la vista devuelve el foco al juego. */
+        override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+            if (e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) foco(false); return true }
+            return super.dispatchKeyEvent(e)
+        }
+
+        private fun foco(si: Boolean) {
+            val nuevas = if (si) Ventana.FLAG_NOT_TOUCH_MODAL or Ventana.FLAG_WATCH_OUTSIDE_TOUCH else BANDERAS
+            if (nuevas == lugar.flags) return
+            lugar.flags = nuevas
+            runCatching { ventanas.updateViewLayout(this, lugar) }
+        }
+
+        fun mostrar() = runCatching { ventanas.addView(this, lugar) }.isSuccess
+        fun sacar() { runCatching { ventanas.removeView(this) } }
+        private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    }
+
+    /** Arrastrar mueve; tocar sin mover cuenta como un toque. */
+    private class Arrastre(private val lugar: Ventana, private val mover: () -> Unit) : View.OnTouchListener {
+        private var x0 = 0f
+        private var y0 = 0f
+        private var x = 0
+        private var y = 0
+        private var moviendo = false
+
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            val tolerancia = ViewConfiguration.get(v.context).scaledTouchSlop
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val limite = v.resources.displayMetrics
+                    x0 = e.rawX; y0 = e.rawY; moviendo = false
+                    // Al girar la pantalla el lugar guardado puede quedar afuera, aunque se vea adentro.
+                    x = lugar.x.coerceIn(0, (limite.widthPixels - v.width).coerceAtLeast(0))
+                    y = lugar.y.coerceIn(0, (limite.heightPixels - v.height).coerceAtLeast(0))
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - x0
+                    val dy = e.rawY - y0
+                    if (abs(dx) > tolerancia || abs(dy) > tolerancia) moviendo = true
+                    if (moviendo) {
+                        val limite = v.resources.displayMetrics
+                        lugar.x = (x + dx.toInt()).coerceIn(0, (limite.widthPixels - v.width).coerceAtLeast(0))
+                        lugar.y = (y + dy.toInt()).coerceIn(0, (limite.heightPixels - v.height).coerceAtLeast(0))
+                        mover()
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!moviendo) v.performClick()
+            }
+            return true
         }
     }
 
@@ -106,7 +199,7 @@ object Flotante {
                 addView(luz, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
                 contentDescription = "Burbuja de MickStudio"
                 setOnClickListener { if (panel.visibility == GONE) { refrescar(); panel.visibility = VISIBLE } else cerrar() }
-                setOnTouchListener(Arrastre())
+                setOnTouchListener(Arrastre(lugar) { runCatching { ventanas.updateViewLayout(this@Boton, lugar) } })
                 // Pegada al borde, arrastrarla seria el gesto "atras" de Android y cerraria el juego.
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height)) }
             }
@@ -165,6 +258,7 @@ object Flotante {
                 volumen("Juego", Sonido.juego) { Sonido.poner(juego = it) }
                 volumen("Micrófono", Sonido.microfono) { Sonido.poner(microfono = it) }
             }
+            fila("Chat", R.drawable.ic_chat, null) { cerrar(); abrirChat(context) }
             fila("Abrir MickStudio", R.drawable.ic_edit, null) {
                 cerrar()
                 context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -225,35 +319,6 @@ object Flotante {
                 ellipsize = TextUtils.TruncateAt.END
             })
             lista.addView(f, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        /** Arrastrar mueve; tocar sin mover abre. */
-        private inner class Arrastre : OnTouchListener {
-            private val tolerancia = ViewConfiguration.get(context).scaledTouchSlop
-            private var x0 = 0f
-            private var y0 = 0f
-            private var x = 0
-            private var y = 0
-            private var moviendo = false
-
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY; x = lugar.x; y = lugar.y; moviendo = false }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = e.rawX - x0
-                        val dy = e.rawY - y0
-                        if (abs(dx) > tolerancia || abs(dy) > tolerancia) moviendo = true
-                        if (moviendo) {
-                            val limite = resources.displayMetrics
-                            lugar.x = (x + dx.toInt()).coerceIn(0, (limite.widthPixels - v.width).coerceAtLeast(0))
-                            lugar.y = (y + dy.toInt()).coerceIn(0, (limite.heightPixels - v.height).coerceAtLeast(0))
-                            runCatching { ventanas.updateViewLayout(this@Boton, lugar) }
-                        }
-                    }
-                    MotionEvent.ACTION_UP -> if (!moviendo) v.performClick()
-                }
-                return true
-            }
         }
 
         private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()

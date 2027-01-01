@@ -240,6 +240,7 @@ class VivoServicio : Service() {
             override fun onError(e: Exception?) = fallo("escritura: $e")
         })
         destinos.forEach { it.conectar(s) }
+        if (destinos.isNotEmpty()) Chat.seguir(this)
         if (!p.graba) arranco(p)
         principal.postDelayed(cadaSegundo, 1000)
         // Si el codificador nunca entrega un cuadro, no quedarse "grabando" para siempre.
@@ -539,6 +540,7 @@ class VivoServicio : Service() {
         principal.removeCallbacks(rendirse)
         getSystemService(NotificationManager::class.java).cancel(2)
         vivo = null
+        Chat.dejar(this)
         Flotante.actualizar(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
