@@ -100,9 +100,13 @@ app empieza a capturar y si se toca "dejar de compartir". Es del sistema y no se
 
 ## Manejarlo sin entrar a la app
 
-- **Burbuja**: escenas, microfono, volumenes, terminar y volver a capturar, encima del juego. En vivo,
-  mientras se ve, la pantalla no se apaga sola. Sale en el video, porque Android la captura como a
-  cualquier ventana; se quita desde el menu de arriba.
+- **Burbuja**: al tocarla se abre un panel con el chat de todas las plataformas y una fila de botones:
+  terminar, chat, escenas, microfono, volumenes, opacidad y abrir la app. Terminar pide dos toques.
+- **El panel** se mueve desde arriba, se agranda desde la esquina y se reduce otra vez a la burbuja.
+  La opacidad (20 a 100%) es solo del fondo: el texto lleva sombra y se lee igual. Recuerda tamaño
+  y opacidad.
+- Sale en el video, porque Android lo captura como a cualquier ventana; se quita desde el menu de
+  arriba. En vivo, mientras se ve, la pantalla no se apaga sola.
 - **"Burbuja siempre a mano"**, en ese menu, la deja tambien fuera del vivo, para empezar desde el
   juego. Pide el permiso de mostrarse sobre otras apps. Sin el, Android lo presta solo mientras dura
   la captura, y la burbuja se va si se corta.
@@ -122,8 +126,9 @@ En el menu de arriba o en la burbuja. Pide el nombre de los canales, no las clav
 - **La pestaña de cada plataforma** muestra su chat oficial, y ahi se escribe con la cuenta de uno.
   Conviene iniciar sesion desde la app antes de salir en vivo: la ventana flotante sale en el video.
   Con correo y contraseña; Google no deja entrar desde una pagina dentro de otra app.
-- La ventana flotante toma el teclado solo mientras se la toca: si lo tuviera siempre, el juego
-  perderia el foco y podria pausarse.
+- El panel toma el teclado solo mientras se escribe en el: si lo tuviera siempre, el juego perderia
+  el foco y podria pausarse. Con el teclado abierto se acomoda encima, y en horizontal deja solo la
+  caja de escribir (desde Android 11; antes puede quedar tapada).
 
 Por que esta hecho asi:
 

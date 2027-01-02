@@ -37,6 +37,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".ChatActivity"
+            android:taskAffinity=""
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
